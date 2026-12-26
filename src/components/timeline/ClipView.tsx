@@ -136,7 +136,7 @@ export const ClipView: React.FC<ClipViewProps> = ({
 
   const handleClipPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
-    setSelectedTrack(track.id);
+    setSelectedTrack(track.id, true);
     setSelectedClip(clip.id);
 
     if (toolMode === 'slice') {
@@ -261,9 +261,10 @@ export const ClipView: React.FC<ClipViewProps> = ({
   return (
     <div
       onPointerDown={handleClipPointerDown}
+      onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => {
         e.stopPropagation();
-        setSelectedTrack(track.id);
+        setSelectedTrack(track.id, true);
         setSelectedClip(clip.id);
         setActiveDockTab(clip.type === 'drum' ? 'instrument' : 'editor');
       }}
