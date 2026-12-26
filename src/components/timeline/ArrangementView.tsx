@@ -827,47 +827,48 @@ export const ArrangementView: React.FC = () => {
               {project.tracks.length === 0 ? (
                 <div
                   style={{ width: 'calc(100vw - 280px)' }}
-                  className="sticky left-0 min-h-[268px] flex items-center justify-center px-6 py-7"
+                  className="sticky left-0 min-h-[224px] flex items-center justify-center px-5 py-3"
                 >
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className={`w-full max-w-lg rounded-2xl border px-7 py-6 flex flex-col items-center text-center gap-4 transition-all duration-150 ${
+                    className={`w-full max-w-[560px] rounded-2xl border px-6 py-4 flex flex-col items-center text-center gap-2.5 transition-all duration-150 ${
                       isDraggingEmpty
                         ? 'bg-[#1c1314]/95 border-[#F12C18] shadow-[0_0_0_1px_rgba(241,44,24,0.35),0_16px_44px_rgba(241,44,24,0.16)] scale-[1.01]'
-                        : 'bg-gradient-to-b from-[#1a1a21]/96 to-[#131318]/98 border-[#2b2b36] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_18px_42px_rgba(0,0,0,0.48)]'
+                        : 'bg-gradient-to-b from-[#1a1a21]/96 to-[#131318]/98 border-[#2b2b36] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_14px_34px_rgba(0,0,0,0.46)]'
                     }`}
                   >
-                    {/* Custom Onda Soundwave Mark */}
-                    <div
-                      className={`w-12 h-12 rounded-xl flex items-center justify-center border transition-colors ${
-                        isDraggingEmpty
-                          ? 'bg-[#F12C18] border-[#ff7a6d]/50 text-white'
-                          : 'bg-gradient-to-b from-[#251618] to-[#1a1214] border-[#F12C18]/35 text-[#ff5847]'
-                      }`}
-                    >
-                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-                        <rect x="2.5" y="10" width="2.4" height="4" rx="1.2" fill="currentColor" opacity="0.65" />
-                        <rect x="6.7" y="6.5" width="2.4" height="11" rx="1.2" fill="currentColor" opacity="0.85" />
-                        <rect x="10.8" y="3" width="2.4" height="18" rx="1.2" fill="currentColor" />
-                        <rect x="14.9" y="7" width="2.4" height="10" rx="1.2" fill="currentColor" opacity="0.85" />
-                        <rect x="19.1" y="10" width="2.4" height="4" rx="1.2" fill="currentColor" opacity="0.65" />
-                      </svg>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <h2 className="text-[16px] font-bold tracking-tight text-white">
-                        {isDraggingEmpty ? 'Soltá tu beat acá' : 'Empezá tu próximo tema'}
-                      </h2>
-                      <p className="text-[12px] text-[#9696a6] max-w-md leading-relaxed">
-                        {isDraggingEmpty
-                          ? 'Onda Studio va a detectar el BPM y la tonalidad automáticamente.'
-                          : 'Cargá o arrastrá un beat (.wav / .mp3) y ajustamos el tempo y la tonalidad al instante, o arrancá desde cero.'}
-                      </p>
+                    <div className="flex items-center gap-3">
+                      {/* Custom Onda Soundwave Mark */}
+                      <div
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center border shrink-0 transition-colors ${
+                          isDraggingEmpty
+                            ? 'bg-[#F12C18] border-[#ff7a6d]/50 text-white'
+                            : 'bg-gradient-to-b from-[#251618] to-[#1a1214] border-[#F12C18]/35 text-[#ff5847]'
+                        }`}
+                      >
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                          <rect x="2.5" y="10" width="2.4" height="4" rx="1.2" fill="currentColor" opacity="0.65" />
+                          <rect x="6.7" y="6.5" width="2.4" height="11" rx="1.2" fill="currentColor" opacity="0.85" />
+                          <rect x="10.8" y="3" width="2.4" height="18" rx="1.2" fill="currentColor" />
+                          <rect x="14.9" y="7" width="2.4" height="10" rx="1.2" fill="currentColor" opacity="0.85" />
+                          <rect x="19.1" y="10" width="2.4" height="4" rx="1.2" fill="currentColor" opacity="0.65" />
+                        </svg>
+                      </div>
+                      <div className="text-left space-y-0.5">
+                        <h2 className="text-[15px] font-bold tracking-tight text-white leading-tight">
+                          {isDraggingEmpty ? 'Soltá tu beat acá' : 'Empezá tu próximo tema'}
+                        </h2>
+                        <p className="text-[11.5px] text-[#9696a6] max-w-md leading-snug">
+                          {isDraggingEmpty
+                            ? 'Onda Studio va a detectar el BPM y la tonalidad automáticamente.'
+                            : 'Cargá o arrastrá un beat (.wav / .mp3) y ajustamos el tempo y la tonalidad al instante.'}
+                        </p>
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap items-center justify-center gap-2.5 pt-0.5">
-                      <label className="daw-btn-primary cursor-pointer flex items-center gap-2 px-4 py-2 rounded-lg text-white text-xs font-bold">
-                        <Upload size={14} /> Importar Beat / Audio
+                      <label className="daw-btn-primary cursor-pointer flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-white text-xs font-bold">
+                        <Upload size={13} /> Importar Beat / Audio
                         <input
                           type="file"
                           accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a"
@@ -881,9 +882,9 @@ export const ArrangementView: React.FC = () => {
                           e.stopPropagation();
                           setModal('addTrack', true);
                         }}
-                        className="daw-btn flex items-center gap-1.5 px-4 py-2 rounded-lg text-[#f2f2f7] text-xs font-semibold"
+                        className="daw-btn flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[#f2f2f7] text-xs font-semibold"
                       >
-                        <Plus size={14} /> Añadir Pista
+                        <Plus size={13} /> Añadir Pista
                       </button>
                     </div>
 

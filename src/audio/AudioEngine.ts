@@ -137,7 +137,10 @@ class AudioEngineImpl {
   async init(): Promise<AudioContext> {
     if (this.ctx) {
       if (this.ctx.state === 'suspended') {
-        await this.ctx.resume().catch(() => {});
+        await Promise.race([
+          this.ctx.resume().catch(() => {}),
+          new Promise<void>((resolve) => setTimeout(resolve, 250)),
+        ]);
       }
       if (!this.workletsReady) {
         try {
@@ -166,11 +169,14 @@ class AudioEngineImpl {
         const rawCtx = new NativeAudioContext({ latencyHint: 'interactive' });
         this.ctx = rawCtx;
 
-        // Resume immediately inside the user gesture before awaiting worklet load
+        // Resume inside the user gesture without stalling file drops when autoplay policy blocks resume
         if (rawCtx.state === 'suspended') {
-          await rawCtx.resume().catch(() => {
-            // Will retry on next user gesture
-          });
+          await Promise.race([
+            rawCtx.resume().catch(() => {
+              // Will retry on next user gesture
+            }),
+            new Promise<void>((resolve) => setTimeout(resolve, 250)),
+          ]);
         }
 
         try {

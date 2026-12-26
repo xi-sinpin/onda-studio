@@ -359,7 +359,7 @@ function App() {
       )}
 
       {/* Toast Notifications */}
-      <div className="fixed bottom-4 right-4 z-[70] flex flex-col gap-2 pointer-events-none">
+      <div className="fixed top-[98px] right-4 z-[70] flex flex-col items-end gap-2 pointer-events-none">
         {toasts.map((t) => (
           <button
             key={t.id}

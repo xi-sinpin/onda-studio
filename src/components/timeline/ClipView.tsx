@@ -308,25 +308,23 @@ export const ClipView: React.FC<ClipViewProps> = ({
           background: `linear-gradient(180deg, ${track.color}E0 0%, ${track.color}B8 100%)`,
           boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.22)',
         }}
-        className="h-[19px] px-1.5 pr-5 flex items-center justify-between gap-1.5 text-[10px] font-bold text-white leading-none"
+        className="h-[19px] px-1.5 pr-5 flex items-center gap-1.5 text-[10px] font-bold text-white leading-none"
       >
         <span className="truncate drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]">{clip.name}</span>
-        <div className="flex items-center gap-1 shrink-0">
-          {clip.detectedBpm && width >= 145 && (
-            <span className="px-1 py-[1.5px] rounded bg-black/32 border border-white/15 font-mono text-[8.5px] font-semibold text-white/95 leading-none">
-              {clip.detectedBpm}
-              {clip.detectedKey &&
-                clip.detectedScale &&
-                (clip.detectedKeyConfidence ?? 0) >= 0.15 &&
-                ` · ${formatMusicalKeyShort(clip.detectedKey, clip.detectedScale)}`}
-            </span>
-          )}
-          {clip.gainDb !== 0 && (
-            <span className="font-mono text-[8.5px] opacity-90 shrink-0">
-              {clip.gainDb > 0 ? `+${clip.gainDb.toFixed(0)}` : clip.gainDb.toFixed(0)}dB
-            </span>
-          )}
-        </div>
+        {clip.detectedBpm && width >= 145 && (
+          <span className="px-1 py-[1.5px] rounded bg-black/32 border border-white/15 font-mono text-[8.5px] font-semibold text-white/95 leading-none shrink-0">
+            {clip.detectedBpm}
+            {clip.detectedKey &&
+              clip.detectedScale &&
+              (clip.detectedKeyConfidence ?? 0) >= 0.15 &&
+              ` · ${formatMusicalKeyShort(clip.detectedKey, clip.detectedScale)}`}
+          </span>
+        )}
+        {clip.gainDb !== 0 && (
+          <span className="font-mono text-[8.5px] opacity-90 shrink-0 ml-auto">
+            {clip.gainDb > 0 ? `+${clip.gainDb.toFixed(0)}` : clip.gainDb.toFixed(0)}dB
+          </span>
+        )}
       </div>
 
       {/* Waveform / MIDI / Drum body */}
