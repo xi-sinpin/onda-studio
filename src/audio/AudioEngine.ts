@@ -90,7 +90,11 @@ class AudioEngineImpl {
   // Microphone & Recording
   private micStream: MediaStream | null = null;
   private micSource: MediaStreamAudioSourceNode | null = null;
+  private micAnalyser: AnalyserNode | null = null;
+  private micBuf = new Float32Array(512);
   private recorderNode: AudioWorkletNode | null = null;
+  private recorderSilentGain: GainNode | null = null;
+  private scriptRecorder: ScriptProcessorNode | null = null;
   private recChunksL: Float32Array[] = [];
   private recChunksR: Float32Array[] = [];
   private recTotalSamples = 0;
@@ -112,9 +116,9 @@ class AudioEngineImpl {
   private countInTimer: number | null = null;
   private playheadListeners = new Set<(beat: number, seconds: number) => void>();
 
-  // Reusable meter buffers
-  private meterBufL = new Float32Array(256);
-  private meterBufR = new Float32Array(256);
+  // Reusable meter buffers (must match analyser.fftSize = 512)
+  private meterBufL = new Float32Array(512);
+  private meterBufR = new Float32Array(512);
 
   // Store subscription unsubscribe
   private unsubStore: (() => void) | null = null;
@@ -122,12 +126,16 @@ class AudioEngineImpl {
   async init(): Promise<AudioContext> {
     if (this.ctx) {
       if (this.ctx.state === 'suspended') {
-        await this.ctx.resume();
+        await this.ctx.resume().catch(() => {});
       }
       if (!this.workletsReady) {
-        await ensureWorkletsLoaded(this.ctx);
-        this.workletsReady = true;
-        this.rebuildMasterAndTracks(useStudioStore.getState().project);
+        try {
+          await ensureWorkletsLoaded(this.ctx);
+          this.workletsReady = true;
+          this.rebuildMasterAndTracks(useStudioStore.getState().project);
+        } catch (err) {
+          console.error('Error recargando AudioWorklets:', err);
+        }
       }
       return this.ctx;
     }
@@ -135,39 +143,62 @@ class AudioEngineImpl {
     if (this.initPromise) return this.initPromise;
 
     this.initPromise = (async () => {
-      // Single shared AudioContext injected into Tone.js
-      const toneCtx = new Tone.Context({ latencyHint: 'interactive' });
-      Tone.setContext(toneCtx);
-      const rawCtx = toneCtx.rawContext as AudioContext;
-      this.ctx = rawCtx;
-
-      if (rawCtx.state === 'suspended') {
-        await rawCtx.resume().catch(() => {
-          // Will resume on next user gesture
-        });
-      }
-
       try {
-        await ensureWorkletsLoaded(rawCtx);
-        this.workletsReady = true;
+        // Always instantiate the true native AudioContext first (Tone v15 wraps rawContext in standardized-audio-context)
+        const NativeAudioContext =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!NativeAudioContext) {
+          throw new Error('Tu navegador no soporta Web Audio API.');
+        }
+
+        const rawCtx = new NativeAudioContext({ latencyHint: 'interactive' });
+        this.ctx = rawCtx;
+
+        // Resume immediately inside the user gesture before awaiting worklet load
+        if (rawCtx.state === 'suspended') {
+          await rawCtx.resume().catch(() => {
+            // Will retry on next user gesture
+          });
+        }
+
+        try {
+          Tone.setContext(new Tone.Context(rawCtx));
+        } catch (toneErr) {
+          console.warn('No se pudo enlazar Tone.Context al AudioContext nativo:', toneErr);
+        }
+
+        try {
+          await ensureWorkletsLoaded(rawCtx);
+          this.workletsReady = true;
+        } catch (err) {
+          console.error('Error cargando AudioWorklets:', err);
+          this.workletsReady = false;
+        }
+
+        this.setupMasterBus(rawCtx);
+        this.syncGraphWithProject(useStudioStore.getState().project);
+
+        if (!this.unsubStore) {
+          let prevProject = useStudioStore.getState().project;
+          this.unsubStore = useStudioStore.subscribe((state) => {
+            if (state.project !== prevProject) {
+              prevProject = state.project;
+              this.syncGraphWithProject(state.project);
+            }
+          });
+        }
+
+        return rawCtx;
       } catch (err) {
-        console.error('Error cargando AudioWorklets:', err);
+        this.ctx = null;
+        this.initPromise = null;
+        console.error('Error inicializando AudioEngine:', err);
+        useStudioStore
+          .getState()
+          .addToast('No se pudo inicializar el motor de audio del navegador.', 'error');
+        throw err;
       }
-
-      this.setupMasterBus(rawCtx);
-      this.syncGraphWithProject(useStudioStore.getState().project);
-
-      if (!this.unsubStore) {
-        let prevProject = useStudioStore.getState().project;
-        this.unsubStore = useStudioStore.subscribe((state) => {
-          if (state.project !== prevProject) {
-            prevProject = state.project;
-            this.syncGraphWithProject(state.project);
-          }
-        });
-      }
-
-      return rawCtx;
     })();
 
     return this.initPromise;
@@ -178,19 +209,32 @@ class AudioEngineImpl {
   }
 
   private setupMasterBus(ctx: AudioContext): void {
+    const project = useStudioStore.getState().project;
     this.masterBus = ctx.createGain();
+    this.masterBus.gain.value = 1;
+
     this.masterVolumeGain = ctx.createGain();
+    this.masterVolumeGain.gain.value = project.masterVolume;
+
     this.masterSplitter = ctx.createChannelSplitter(2);
     this.masterAnalyserL = ctx.createAnalyser();
     this.masterAnalyserR = ctx.createAnalyser();
     this.masterAnalyserL.fftSize = 512;
     this.masterAnalyserR.fftSize = 512;
 
+    let connectedThroughMaster = false;
     if (this.workletsReady) {
-      this.masteringEngine = createMasteringEngine(ctx, useStudioStore.getState().project.mastering);
-      this.masterBus.connect(this.masteringEngine.input);
-      this.masteringEngine.output.connect(this.masterVolumeGain);
-    } else {
+      try {
+        this.masteringEngine = createMasteringEngine(ctx, project.mastering);
+        this.masterBus.connect(this.masteringEngine.input);
+        this.masteringEngine.output.connect(this.masterVolumeGain);
+        connectedThroughMaster = true;
+      } catch (err) {
+        console.error('Error creando MasteringEngine, usando bypass directo:', err);
+        this.masteringEngine = null;
+      }
+    }
+    if (!connectedThroughMaster) {
       this.masterBus.connect(this.masterVolumeGain);
     }
 
@@ -208,9 +252,15 @@ class AudioEngineImpl {
       } catch {
         // ignore
       }
-      this.masteringEngine = createMasteringEngine(this.ctx, project.mastering);
-      this.masterBus.connect(this.masteringEngine.input);
-      this.masteringEngine.output.connect(this.masterVolumeGain);
+      try {
+        this.masteringEngine = createMasteringEngine(this.ctx, project.mastering);
+        this.masterBus.connect(this.masteringEngine.input);
+        this.masteringEngine.output.connect(this.masterVolumeGain);
+      } catch (err) {
+        console.error('Error reconstruyendo MasteringEngine:', err);
+        this.masteringEngine = null;
+        this.masterBus.connect(this.masterVolumeGain);
+      }
     }
     for (const graph of this.trackGraphs.values()) {
       this.disposeTrackGraph(graph);
@@ -221,9 +271,13 @@ class AudioEngineImpl {
 
   private createTrackGraph(ctx: AudioContext, track: Track, project: ProjectData): TrackAudioGraph {
     const inputGain = ctx.createGain();
+    inputGain.gain.value = 1;
     const fxChainGain = ctx.createGain();
+    fxChainGain.gain.value = 1;
     const volumeGain = ctx.createGain();
+    volumeGain.gain.value = track.muted ? 0 : track.volume;
     const panner = ctx.createStereoPanner();
+    panner.pan.value = track.pan;
     const splitter = ctx.createChannelSplitter(2);
     const analyserL = ctx.createAnalyser();
     const analyserR = ctx.createAnalyser();
@@ -232,15 +286,21 @@ class AudioEngineImpl {
 
     let autoPitch: BuiltAutoPitchNode | null = null;
     if (this.workletsReady) {
-      autoPitch = createAutoPitchNode(
-        ctx,
-        track.autoPitch,
-        project.key,
-        project.scale,
-        (tel) => this.autoPitchTelemetry.set(track.id, tel)
-      );
-      inputGain.connect(autoPitch.input);
-      autoPitch.output.connect(fxChainGain);
+      try {
+        autoPitch = createAutoPitchNode(
+          ctx,
+          track.autoPitch,
+          project.key,
+          project.scale,
+          (tel) => this.autoPitchTelemetry.set(track.id, tel)
+        );
+        inputGain.connect(autoPitch.input);
+        autoPitch.output.connect(fxChainGain);
+      } catch (err) {
+        console.error(`Error creando AutoPitch en pista "${track.name}":`, err);
+        autoPitch = null;
+        inputGain.connect(fxChainGain);
+      }
     } else {
       inputGain.connect(fxChainGain);
     }
@@ -295,12 +355,16 @@ class AudioEngineImpl {
 
     let cursor: AudioNode = graph.fxChainGain;
     for (const fx of track.fxChain) {
-      const node = createFxPluginNode(ctx, fx, bpm, (grDb) => {
-        this.grTelemetry.set(fx.id, grDb);
-      });
-      cursor.connect(node.input);
-      cursor = node.output;
-      graph.fxNodes.push(node);
+      try {
+        const node = createFxPluginNode(ctx, fx, bpm, (grDb) => {
+          this.grTelemetry.set(fx.id, grDb);
+        });
+        cursor.connect(node.input);
+        cursor = node.output;
+        graph.fxNodes.push(node);
+      } catch (err) {
+        console.error(`Error creando FX "${fx.type}" en pista "${track.name}":`, err);
+      }
     }
     cursor.connect(graph.volumeGain);
     graph.fxOrderSig = track.fxChain.map((f) => `${f.id}:${f.type}`).join('|');
@@ -373,6 +437,8 @@ class AudioEngineImpl {
       }
 
       const audible = !track.muted && (!hasSolo || track.solo);
+      const hasVolAuto = track.automation.volumePoints.length > 0;
+      const hasPanAuto = track.automation.panPoints.length > 0;
       const effVol = audible
         ? evaluateAutomationAtBeat(track.automation.volumePoints, this.getCurrentBeat(), track.volume)
         : 0;
@@ -381,11 +447,13 @@ class AudioEngineImpl {
         this.getCurrentBeat(),
         track.pan
       );
-      if (!this.isPlaying) {
+      if (!this.isPlaying || !hasVolAuto) {
         graph.volumeGain.gain.setTargetAtTime(effVol, t, 0.015);
-        graph.panner.pan.setTargetAtTime(effPan, t, 0.015);
       } else if (!audible) {
         graph.volumeGain.gain.setTargetAtTime(0, t, 0.01);
+      }
+      if (!this.isPlaying || !hasPanAuto) {
+        graph.panner.pan.setTargetAtTime(effPan, t, 0.015);
       }
 
       // Live input monitoring routing
@@ -419,8 +487,24 @@ class AudioEngineImpl {
 
   getTrackLevels(trackId: string): { l: number; r: number } {
     const graph = this.trackGraphs.get(trackId);
-    if (!graph) return { l: 0, r: 0 };
-    return this.measureAnalysers(graph.analyserL, graph.analyserR);
+    const levels = graph ? this.measureAnalysers(graph.analyserL, graph.analyserR) : { l: 0, r: 0 };
+
+    // Show live microphone input level on armed tracks even when monitor is off
+    if (this.micAnalyser) {
+      const track = useStudioStore.getState().project.tracks.find((tr) => tr.id === trackId);
+      if (track?.armed) {
+        this.micAnalyser.getFloatTimeDomainData(this.micBuf);
+        let micPeak = 0;
+        for (let i = 0; i < this.micBuf.length; i++) {
+          const a = Math.abs(this.micBuf[i]);
+          if (a > micPeak) micPeak = a;
+        }
+        const m = Math.min(1, micPeak);
+        return { l: Math.max(levels.l, m), r: Math.max(levels.r, m) };
+      }
+    }
+
+    return levels;
   }
 
   getMasterLevels(): { l: number; r: number } {
@@ -474,6 +558,9 @@ class AudioEngineImpl {
   // ---- Transport ----
   async play(fromBeat?: number): Promise<void> {
     const ctx = await this.init();
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
     const store = useStudioStore.getState();
     const startBeat = fromBeat ?? store.playheadBeat;
 
@@ -638,13 +725,21 @@ class AudioEngineImpl {
       if (!graph) continue;
       const audible = !track.muted && (!hasSolo || track.solo);
 
-      // Smooth automation updates inside window
+      // Smooth automation updates inside window only when keyframes exist
       if (audible) {
-        const vol = evaluateAutomationAtBeat(track.automation.volumePoints, Math.max(0, toBeat), track.volume);
-        const pan = evaluateAutomationAtBeat(track.automation.panPoints, Math.max(0, toBeat), track.pan);
-        const tAt = this.beatToCtxTime(Math.max(this.playStartBeat, toBeat), bpm);
-        graph.volumeGain.gain.linearRampToValueAtTime(vol, Math.max(ctx.currentTime + 0.005, tAt));
-        graph.panner.pan.linearRampToValueAtTime(pan, Math.max(ctx.currentTime + 0.005, tAt));
+        const tAt = Math.max(ctx.currentTime + 0.005, this.beatToCtxTime(Math.max(this.playStartBeat, toBeat), bpm));
+        if (track.automation.volumePoints.length > 0) {
+          const vol = evaluateAutomationAtBeat(track.automation.volumePoints, Math.max(0, toBeat), track.volume);
+          graph.volumeGain.gain.cancelScheduledValues(ctx.currentTime);
+          graph.volumeGain.gain.setValueAtTime(graph.volumeGain.gain.value, ctx.currentTime);
+          graph.volumeGain.gain.linearRampToValueAtTime(vol, tAt);
+        }
+        if (track.automation.panPoints.length > 0) {
+          const pan = evaluateAutomationAtBeat(track.automation.panPoints, Math.max(0, toBeat), track.pan);
+          graph.panner.pan.cancelScheduledValues(ctx.currentTime);
+          graph.panner.pan.setValueAtTime(graph.panner.pan.value, ctx.currentTime);
+          graph.panner.pan.linearRampToValueAtTime(pan, tAt);
+        }
       }
 
       if (!audible) continue;
@@ -854,24 +949,92 @@ class AudioEngineImpl {
   // ---- Microphone, Monitoring & Recording ----
   async ensureMicrophone(): Promise<MediaStream | null> {
     const ctx = await this.init();
-    if (this.micStream && this.micSource) return this.micStream;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-        },
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
+
+    // Re-check if existing mic stream tracks are still live
+    if (this.micStream && this.micSource) {
+      const liveTracks = this.micStream.getAudioTracks().filter((tr) => tr.readyState === 'live');
+      if (liveTracks.length > 0) {
+        return this.micStream;
+      }
+      try {
+        this.micSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.micSource = null;
+      this.micStream = null;
+      this.micAnalyser = null;
+      this.trackGraphs.forEach((g) => {
+        g.monitorConnected = false;
       });
+    }
+
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      useStudioStore
+        .getState()
+        .addToast('Tu navegador no permite acceso al micrófono en este contexto.', 'error');
+      return null;
+    }
+
+    try {
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+        });
+      } catch (constraintErr) {
+        const name = constraintErr instanceof Error ? constraintErr.name : '';
+        if (name === 'OverconstrainedError' || name === 'TypeError') {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } else {
+          throw constraintErr;
+        }
+      }
+
       this.micStream = stream;
       this.micSource = ctx.createMediaStreamSource(stream);
+      this.micAnalyser = ctx.createAnalyser();
+      this.micAnalyser.fftSize = 512;
+      this.micSource.connect(this.micAnalyser);
+
+      // Reset recorder bindings if stream changed
+      if (this.recorderNode) {
+        try {
+          this.recorderNode.disconnect();
+        } catch {
+          // ignore
+        }
+        this.recorderNode = null;
+      }
+      if (this.scriptRecorder) {
+        try {
+          this.scriptRecorder.disconnect();
+        } catch {
+          // ignore
+        }
+        this.scriptRecorder = null;
+      }
+
       this.syncGraphWithProject(useStudioStore.getState().project);
       return stream;
     } catch (err) {
-      useStudioStore.getState().addToast(
-        'No se pudo acceder al micrófono. Verificá los permisos del navegador.',
-        'error'
-      );
+      const name = err instanceof Error ? err.name : '';
+      let msg = 'No se pudo acceder al micrófono. Verificá los permisos del navegador.';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        msg = 'Permiso de micrófono denegado. Habilitalo en el ícono de candado del navegador.';
+      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        msg = 'No se detectó ningún micrófono conectado.';
+      } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+        msg = 'El micrófono está ocupado por otra aplicación.';
+      }
+      useStudioStore.getState().addToast(msg, 'error');
       console.error('Mic error:', err);
       return null;
     }
@@ -881,7 +1044,22 @@ class AudioEngineImpl {
     return this.micStream;
   }
 
+  getRecordingState(): { isRecording: boolean; startBeat: number; trackIds: string[] } {
+    return {
+      isRecording: this.isRecording,
+      startBeat: this.recStartBeat,
+      trackIds: this.recTrackIds,
+    };
+  }
+
   async toggleRecord(): Promise<void> {
+    if (this.countInTimer !== null) {
+      window.clearInterval(this.countInTimer);
+      this.countInTimer = null;
+      useStudioStore.getState().setCountInRemaining(0);
+      useStudioStore.getState().addToast('Cuenta regresiva cancelada', 'info');
+      return;
+    }
     if (this.isRecording) {
       this.stopRecording();
       return;
@@ -905,12 +1083,17 @@ class AudioEngineImpl {
       let remaining = totalCountBeats;
       this.lastCountInBeat = remaining;
       store.setCountInRemaining(remaining);
-      this.playMetronomeClick(ctx, ctx.currentTime + 0.01, true, Math.max(0.45, store.project.metronomeVolume));
+      this.playMetronomeClick(
+        ctx,
+        ctx.currentTime + 0.01,
+        true,
+        Math.max(0.45, store.project.metronomeVolume)
+      );
 
       this.countInTimer = window.setInterval(() => {
         remaining--;
         if (remaining <= 0) {
-          if (this.countInTimer) {
+          if (this.countInTimer !== null) {
             window.clearInterval(this.countInTimer);
             this.countInTimer = null;
           }
@@ -936,6 +1119,9 @@ class AudioEngineImpl {
   private async beginActualRecording(trackIds: string[]): Promise<void> {
     if (!this.ctx || !this.micSource) return;
     const ctx = this.ctx;
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
     const store = useStudioStore.getState();
 
     this.recChunksL = [];
@@ -944,29 +1130,58 @@ class AudioEngineImpl {
     this.recStartBeat = store.playheadBeat;
     this.recTrackIds = trackIds;
 
-    if (!this.recorderNode) {
-      this.recorderNode = new AudioWorkletNode(ctx, 'recorder-processor', {
-        numberOfInputs: 1,
-        numberOfOutputs: 1,
-        outputChannelCount: [2],
-      });
-      this.recorderNode.port.onmessage = (e) => {
-        if (e.data?.type === 'chunk') {
-          const l = e.data.left as Float32Array;
-          const r = e.data.right as Float32Array;
-          this.recChunksL.push(l);
-          this.recChunksR.push(r);
-          this.recTotalSamples += l.length;
-        }
-      };
-      this.micSource.connect(this.recorderNode);
-      const silent = ctx.createGain();
-      silent.gain.value = 0;
-      this.recorderNode.connect(silent);
-      silent.connect(ctx.destination);
+    if (!this.recorderSilentGain) {
+      this.recorderSilentGain = ctx.createGain();
+      this.recorderSilentGain.gain.value = 0;
+      this.recorderSilentGain.connect(ctx.destination);
     }
 
-    this.recorderNode.parameters.get('recording')?.setValueAtTime(1, ctx.currentTime);
+    let usingWorklet = false;
+    if (this.workletsReady) {
+      try {
+        if (!this.recorderNode) {
+          this.recorderNode = new AudioWorkletNode(ctx, 'recorder-processor', {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            outputChannelCount: [2],
+          });
+          this.recorderNode.port.onmessage = (e) => {
+            if (e.data?.type === 'chunk') {
+              const l = e.data.left as Float32Array;
+              const r = e.data.right as Float32Array;
+              this.recChunksL.push(l);
+              this.recChunksR.push(r);
+              this.recTotalSamples += l.length;
+            }
+          };
+          this.micSource.connect(this.recorderNode);
+          this.recorderNode.connect(this.recorderSilentGain);
+        }
+        this.recorderNode.parameters.get('recording')?.setValueAtTime(1, ctx.currentTime);
+        usingWorklet = true;
+      } catch (err) {
+        console.warn('AudioWorklet recorder falló, usando ScriptProcessorNode fallback:', err);
+        this.recorderNode = null;
+      }
+    }
+
+    if (!usingWorklet) {
+      if (!this.scriptRecorder) {
+        const proc = ctx.createScriptProcessor(4096, 2, 2);
+        proc.onaudioprocess = (ev) => {
+          if (!this.isRecording) return;
+          const inL = ev.inputBuffer.getChannelData(0);
+          const inR = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : inL;
+          this.recChunksL.push(new Float32Array(inL));
+          this.recChunksR.push(new Float32Array(inR));
+          this.recTotalSamples += inL.length;
+        };
+        this.micSource.connect(proc);
+        proc.connect(this.recorderSilentGain);
+        this.scriptRecorder = proc;
+      }
+    }
+
     this.isRecording = true;
     store.setIsRecording(true);
     store.addToast('Grabando...', 'info');
@@ -979,31 +1194,43 @@ class AudioEngineImpl {
   stopRecording(): void {
     if (!this.isRecording || !this.ctx) return;
     const ctx = this.ctx;
-    this.recorderNode?.parameters.get('recording')?.setValueAtTime(0, ctx.currentTime);
+    if (this.recorderNode) {
+      this.recorderNode.parameters.get('recording')?.setValueAtTime(0, ctx.currentTime);
+      this.recorderNode.port.postMessage({ type: 'flush' });
+    }
     this.isRecording = false;
     const store = useStudioStore.getState();
     store.setIsRecording(false);
+    const startBeat = this.recStartBeat;
+    const trackIds = [...this.recTrackIds];
 
-    // Wait one audio block for recorder-processor flush
+    // Wait briefly for in-flight AudioWorklet flush message
     setTimeout(() => {
-      if (this.recTotalSamples < 128) {
+      const totalSamples = this.recTotalSamples;
+      const chunksL = this.recChunksL;
+      const chunksR = this.recChunksR;
+      this.recChunksL = [];
+      this.recChunksR = [];
+      this.recTotalSamples = 0;
+
+      if (totalSamples < 128) {
         store.addToast('Grabación muy corta, descartada.', 'warning');
         return;
       }
-      const ab = ctx.createBuffer(2, this.recTotalSamples, ctx.sampleRate);
+      const ab = ctx.createBuffer(2, totalSamples, ctx.sampleRate);
       const outL = ab.getChannelData(0);
       const outR = ab.getChannelData(1);
       let pos = 0;
-      for (let i = 0; i < this.recChunksL.length; i++) {
-        outL.set(this.recChunksL[i], pos);
-        outR.set(this.recChunksR[i], pos);
-        pos += this.recChunksL[i].length;
+      for (let i = 0; i < chunksL.length; i++) {
+        outL.set(chunksL[i], pos);
+        outR.set(chunksR[i], pos);
+        pos += chunksL[i].length;
       }
       const bufferId = uid('rec');
       audioBufferRegistry.set(bufferId, ab);
       const durBeats = secondsToBeats(ab.duration, store.project.bpm);
 
-      for (const trackId of this.recTrackIds) {
+      for (const trackId of trackIds) {
         const track = store.project.tracks.find((t) => t.id === trackId);
         if (!track) continue;
         const clip: Clip = {
@@ -1011,7 +1238,7 @@ class AudioEngineImpl {
           trackId,
           name: `Toma ${new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}`,
           type: 'audio',
-          startBeat: this.recStartBeat,
+          startBeat,
           durationBeats: Math.max(0.5, durBeats),
           offsetSec: 0,
           loopLengthBeats: 0,
@@ -1023,10 +1250,7 @@ class AudioEngineImpl {
         store.addClip(clip);
       }
       store.addToast('Toma guardada en la línea de tiempo', 'success');
-      this.recChunksL = [];
-      this.recChunksR = [];
-      this.recTotalSamples = 0;
-    }, 80);
+    }, 90);
   }
 
   // Record a single sample directly into a Sampler Pad
@@ -1039,32 +1263,62 @@ class AudioEngineImpl {
     const chunksR: Float32Array[] = [];
     let total = 0;
 
-    const node = new AudioWorkletNode(ctx, 'recorder-processor', {
-      numberOfInputs: 1,
-      numberOfOutputs: 1,
-      outputChannelCount: [2],
-    });
-    const silent = ctx.createGain();
-    silent.gain.value = 0;
-    node.port.onmessage = (e) => {
-      if (e.data?.type === 'chunk') {
-        chunksL.push(e.data.left);
-        chunksR.push(e.data.right);
-        total += e.data.left.length;
+    if (!this.recorderSilentGain) {
+      this.recorderSilentGain = ctx.createGain();
+      this.recorderSilentGain.gain.value = 0;
+      this.recorderSilentGain.connect(ctx.destination);
+    }
+
+    if (this.workletsReady) {
+      const node = new AudioWorkletNode(ctx, 'recorder-processor', {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [2],
+      });
+      node.port.onmessage = (e) => {
+        if (e.data?.type === 'chunk') {
+          chunksL.push(e.data.left);
+          chunksR.push(e.data.right);
+          total += e.data.left.length;
+        }
+      };
+      this.micSource.connect(node);
+      node.connect(this.recorderSilentGain);
+      node.parameters.get('recording')?.setValueAtTime(1, ctx.currentTime);
+
+      await new Promise((res) => setTimeout(res, durationSec * 1000));
+      node.parameters.get('recording')?.setValueAtTime(0, ctx.currentTime);
+      node.port.postMessage({ type: 'flush' });
+      await new Promise((res) => setTimeout(res, 80));
+
+      try {
+        this.micSource.disconnect(node);
+        node.disconnect();
+      } catch {
+        // ignore
       }
-    };
-    this.micSource.connect(node);
-    node.connect(silent);
-    silent.connect(ctx.destination);
-    node.parameters.get('recording')?.setValueAtTime(1, ctx.currentTime);
-
-    await new Promise((res) => setTimeout(res, durationSec * 1000));
-    node.parameters.get('recording')?.setValueAtTime(0, ctx.currentTime);
-    await new Promise((res) => setTimeout(res, 60));
-
-    this.micSource.disconnect(node);
-    node.disconnect();
-    silent.disconnect();
+    } else {
+      const proc = ctx.createScriptProcessor(4096, 2, 2);
+      let active = true;
+      proc.onaudioprocess = (ev) => {
+        if (!active) return;
+        const inL = ev.inputBuffer.getChannelData(0);
+        const inR = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : inL;
+        chunksL.push(new Float32Array(inL));
+        chunksR.push(new Float32Array(inR));
+        total += inL.length;
+      };
+      this.micSource.connect(proc);
+      proc.connect(this.recorderSilentGain);
+      await new Promise((res) => setTimeout(res, durationSec * 1000));
+      active = false;
+      try {
+        this.micSource.disconnect(proc);
+        proc.disconnect();
+      } catch {
+        // ignore
+      }
+    }
 
     if (total < 128) return null;
     const ab = ctx.createBuffer(2, total, ctx.sampleRate);
@@ -1084,6 +1338,9 @@ class AudioEngineImpl {
   // ---- Interactive Live Triggers (Keyboard, Piano Roll, Drum Pads, Sampler) ----
   async triggerLiveNoteOn(trackId: string, midiPitch: number, velocity = 0.85): Promise<void> {
     const ctx = await this.init();
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
     const track = useStudioStore.getState().project.tracks.find((t) => t.id === trackId);
     const graph = this.trackGraphs.get(trackId);
     if (!track || !graph) return;
@@ -1136,6 +1393,9 @@ class AudioEngineImpl {
 
   async triggerLiveDrum(trackId: string, soundId: string): Promise<void> {
     const ctx = await this.init();
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
     const track = useStudioStore.getState().project.tracks.find((t) => t.id === trackId);
     const graph = this.trackGraphs.get(trackId);
     if (!track || !graph) return;
@@ -1146,6 +1406,9 @@ class AudioEngineImpl {
 
   async triggerLiveSamplerPad(trackId: string, padIndex: number): Promise<void> {
     const ctx = await this.init();
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
     const track = useStudioStore.getState().project.tracks.find((t) => t.id === trackId);
     const graph = this.trackGraphs.get(trackId);
     if (!track || !graph) return;

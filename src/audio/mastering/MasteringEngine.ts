@@ -82,6 +82,9 @@ export function createMasteringEngine(
 
   const dryGain = ctx.createGain();
   const wetGain = ctx.createGain();
+  const initActive = initial.enabled && !initial.bypassAB;
+  dryGain.gain.value = initActive ? 0 : 1;
+  wetGain.gain.value = initActive ? 1 : 0;
   input.connect(dryGain);
   dryGain.connect(output);
 

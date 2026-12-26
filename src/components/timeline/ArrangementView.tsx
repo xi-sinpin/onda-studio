@@ -52,9 +52,11 @@ export const ArrangementView: React.FC = () => {
   const deleteClip = useStudioStore((s) => s.deleteClip);
   const sliceClipAtBeat = useStudioStore((s) => s.sliceClipAtBeat);
   const addToast = useStudioStore((s) => s.addToast);
+  const isRecording = useStudioStore((s) => s.isRecording);
 
   const [dragOverTrackId, setDragOverTrackId] = useState<string | null>(null);
   const playheadRef = useRef<HTMLDivElement | null>(null);
+  const recPreviewRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const headersScrollRef = useRef<HTMLDivElement | null>(null);
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -72,11 +74,23 @@ export const ArrangementView: React.FC = () => {
   const timelineWidth = Math.max(800, totalBeats * zoomX);
   const selectedClip = project.clips.find((c) => c.id === selectedClipId) || null;
 
-  // 60fps direct transform playhead movement
+  // 60fps direct transform playhead movement + live recording clip preview
   useEffect(() => {
     const move = (beat: number) => {
       if (playheadRef.current) {
         playheadRef.current.style.transform = `translateX(${beat * zoomX}px)`;
+      }
+      const rec = audioEngine.getRecordingState();
+      if (rec.isRecording) {
+        const leftPx = rec.startBeat * zoomX;
+        const widthPx = Math.max(6, (beat - rec.startBeat) * zoomX);
+        rec.trackIds.forEach((trId) => {
+          const el = recPreviewRefs.current.get(trId);
+          if (el) {
+            el.style.left = `${leftPx}px`;
+            el.style.width = `${widthPx}px`;
+          }
+        });
       }
     };
     move(useStudioStore.getState().playheadBeat);
@@ -454,6 +468,26 @@ export const ArrangementView: React.FC = () => {
                           selected={clip.id === selectedClipId}
                         />
                       ))}
+                      {isRecording && track.armed && (
+                        <div
+                          ref={(el) => {
+                            if (el) recPreviewRefs.current.set(track.id, el);
+                            else recPreviewRefs.current.delete(track.id);
+                          }}
+                          style={{
+                            left: audioEngine.getRecordingState().startBeat * zoomX,
+                            width: 12,
+                            top: 4,
+                            height: Math.max(36, trackHeight - 8),
+                          }}
+                          className="absolute rounded-md border border-[#FF6B5B] bg-[#F12C18]/35 pointer-events-none z-20 overflow-hidden animate-pulse"
+                        >
+                          <div className="h-[18px] px-1.5 bg-[#F12C18] text-[10px] font-bold text-white flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                            Grabando...
+                          </div>
+                        </div>
+                      )}
                       {isDragOver && (
                         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                           <span className="text-xs font-semibold text-[#FF6454] bg-[#121214]/90 px-3 py-1 rounded border border-[#F12C18]">

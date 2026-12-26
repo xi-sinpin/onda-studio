@@ -768,6 +768,11 @@ class RecorderProcessor extends AudioWorkletProcessor {
     this.bufL = new Float32Array(this.chunkSize);
     this.bufR = new Float32Array(this.chunkSize);
     this.pos = 0;
+    this.port.onmessage = (e) => {
+      if (e.data && e.data.type === 'flush') {
+        this.flush();
+      }
+    };
   }
 
   flush() {

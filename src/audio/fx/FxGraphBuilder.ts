@@ -60,6 +60,8 @@ function makeWire(
   const output = ctx.createGain();
   const dryGain = ctx.createGain();
   const wetGain = ctx.createGain();
+  dryGain.gain.value = initialEnabled ? 0 : 1;
+  wetGain.gain.value = initialEnabled ? 1 : 0;
   const wetIn = ctx.createGain();
   const wetOut = ctx.createGain();
 
