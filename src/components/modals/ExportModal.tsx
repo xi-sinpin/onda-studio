@@ -3,6 +3,7 @@ import { Download, FileAudio, Layers, Music, X } from 'lucide-react';
 import { useStudioStore } from '../../store/useStudioStore';
 import { audioEngine } from '../../audio/AudioEngine';
 import { triggerDownload } from '../../audio/AudioBufferRegistry';
+import { MASTERING_PRESET_INFO } from '../../audio/mastering/MasteringEngine';
 
 export const ExportModal: React.FC = () => {
   const open = useStudioStore((s) => s.showExportModal);
@@ -148,7 +149,7 @@ export const ExportModal: React.FC = () => {
                 {mode === 'stems'
                   ? 'No aplica a Stems individuales'
                   : project.mastering.enabled
-                    ? `Incluida (${project.mastering.preset.toUpperCase()})`
+                    ? `Incluida (${MASTERING_PRESET_INFO.find((p) => p.id === project.mastering.preset)?.name ?? project.mastering.preset})`
                     : 'Apagada'}
               </span>
             </div>

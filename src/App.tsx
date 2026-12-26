@@ -7,6 +7,7 @@ import { MasteringModal } from './components/modals/MasteringModal';
 import { ProjectManagerModal } from './components/modals/ProjectManagerModal';
 import { ExportModal } from './components/modals/ExportModal';
 import { AddFxModal } from './components/modals/AddFxModal';
+import { LatencyFixModal } from './components/modals/LatencyFixModal';
 import { KEYBOARD_KEY_TO_SEMITONE } from './components/dock/VirtualInstrumentView';
 import { useStudioStore } from './store/useStudioStore';
 import { audioEngine } from './audio/AudioEngine';
@@ -132,6 +133,7 @@ function App() {
       <ProjectManagerModal />
       <ExportModal />
       <AddFxModal />
+      <LatencyFixModal />
 
       {/* Count-in visual overlay */}
       {countInRemaining > 0 && (

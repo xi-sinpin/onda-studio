@@ -74,7 +74,7 @@ select {
   background: #141418;
 }
 
-/* BandLab-style range faders */
+/* Studio range faders */
 input[type="range"].bl-slider {
   -webkit-appearance: none;
   appearance: none;

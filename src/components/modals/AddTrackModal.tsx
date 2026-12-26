@@ -13,7 +13,7 @@ const TRACK_CARDS: {
   {
     type: 'voice',
     title: 'Voz / Audio',
-    subtitle: 'Grabá micrófono o arrastrá clips WAV/MP3 con AutoPitch y cadena vocal.',
+    subtitle: 'Grabá micrófono con compensación de latencia o arrastrá WAV/MP3 con PitchTune y Vocal Fresh V3.',
     color: '#F12C18',
     icon: <Mic size={26} />,
   },
@@ -48,7 +48,7 @@ const TRACK_CARDS: {
   {
     type: 'bass',
     title: 'Bajo',
-    subtitle: 'Incluye Bass Amp Sim con gabinetes 8x10/4x10/1x15 y compresor BL 1176.',
+    subtitle: 'Incluye Bass Amp Sim con gabinetes 8x10/4x10/1x15 y compresor FET-76.',
     color: '#06B6D4',
     icon: <Music2 size={26} />,
   },

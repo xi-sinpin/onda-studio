@@ -11,6 +11,7 @@ import {
   SkipBack,
   Sparkles,
   Square,
+  Timer,
   Undo2,
   Volume2,
 } from 'lucide-react';
@@ -40,6 +41,7 @@ export const TopBar: React.FC = () => {
   const project = useStudioStore((s) => s.project);
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const isRecording = useStudioStore((s) => s.isRecording);
+  const recordingLatencyMs = useStudioStore((s) => s.recordingLatencyMs);
   const canUndo = useStudioStore((s) => s.past.length > 0);
   const canRedo = useStudioStore((s) => s.future.length > 0);
   const undo = useStudioStore((s) => s.undo);
@@ -161,12 +163,16 @@ export const TopBar: React.FC = () => {
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="w-7 h-7 rounded-md bg-[#F12C18] flex items-center justify-center shadow-sm">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-              <path d="M5 17V7h3v7.5L14 7h4l-6 7.5L19 17h-4l-4.5-4.5V17H5z" fill="white" />
+              <rect x="3" y="10" width="2.4" height="4" rx="1.2" fill="white" />
+              <rect x="7" y="6" width="2.4" height="12" rx="1.2" fill="white" />
+              <rect x="11" y="3.5" width="2.4" height="17" rx="1.2" fill="white" />
+              <rect x="15" y="7" width="2.4" height="10" rx="1.2" fill="white" />
+              <rect x="19" y="10" width="2.4" height="4" rx="1.2" fill="white" />
             </svg>
           </div>
           <div className="hidden 2xl:flex flex-col leading-none">
             <span className="text-[11px] font-extrabold tracking-tight text-white">
-              BANDLAB
+              ONDA
             </span>
             <span className="text-[9px] font-semibold tracking-widest text-[#F12C18]">
               STUDIO
@@ -486,6 +492,24 @@ export const TopBar: React.FC = () => {
             </div>
           )}
         </div>
+
+        <button
+          onClick={() => setModal('latency', true)}
+          title="Calibrar latencia del micrófono y monitoreo directo"
+          className={`flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-semibold transition-all border ${
+            recordingLatencyMs !== 0
+              ? 'bg-[#06B6D4]/18 border-[#06B6D4]/70 text-[#67E8F9]'
+              : 'bg-[#222228] border-[#32323B] text-[#D8D8E2] hover:bg-[#2B2B34] hover:text-white'
+          }`}
+        >
+          <Timer size={13} />
+          <span className="hidden sm:inline font-mono text-[11px]">
+            {recordingLatencyMs !== 0 ? `${recordingLatencyMs}ms` : 'Latencia'}
+          </span>
+          {recordingLatencyMs !== 0 && (
+            <span className="w-1.5 h-1.5 rounded-full bg-[#22D3EE]" />
+          )}
+        </button>
 
         <button
           onClick={() => setModal('mastering', true)}

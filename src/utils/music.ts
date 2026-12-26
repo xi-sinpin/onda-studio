@@ -16,7 +16,7 @@ export const NOTE_NAMES: NoteName[] = [
 ];
 
 export const TRACK_COLORS: string[] = [
-  '#F12C18', // Rojo BandLab
+  '#F12C18', // Rojo Onda
   '#3B82F6', // Azul eléctrico
   '#10B981', // Esmeralda
   '#F59E0B', // Ámbar

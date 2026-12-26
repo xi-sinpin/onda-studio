@@ -112,7 +112,7 @@ export function createVocalFreshV3Node(
     };
   }
 
-  // 5. Presence + Fresh Air shelf + Harmonic Exciter
+  // 5. Presence + High-Air shelf + Harmonic Exciter
   const presenceEq = ctx.createBiquadFilter();
   presenceEq.type = 'peaking';
   presenceEq.Q.value = 0.95;
@@ -273,7 +273,7 @@ export function createVocalFreshV3Node(
     setKParam(comp, 'ratio', clamp(effRatio, 1, 14), t);
     setKParam(comp, 'makeup', clamp(effMakeup, -6, 18), t);
 
-    // 5. Presence + Fresh Air + Harmonic Exciter scaled by Presence
+    // 5. Presence + High-Air + Harmonic Exciter scaled by Presence
     const airBoost = clamp(getNum(currentParams, 'airBoostDb', 3.5), 0, 10);
     presenceEq.frequency.setTargetAtTime(styleProf.presenceCenter, t, 0.015);
     presenceEq.gain.setTargetAtTime(presence * 3.8, t, 0.015);

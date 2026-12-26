@@ -114,7 +114,7 @@ export const MasteringModal: React.FC = () => {
             </div>
           </div>
 
-          {/* 4 BandLab Mastering Preset Cards */}
+          {/* 4 Mastering Preset Cards */}
           <div className="grid grid-cols-2 gap-3">
             {MASTERING_PRESET_INFO.map((p) => {
               const active = mastering.preset === p.id;
@@ -223,7 +223,10 @@ export const MasteringModal: React.FC = () => {
               onClick={() => {
                 updateMastering({ enabled: true, bypassAB: false });
                 setModal('mastering', false);
-                addToast(`Master "${mastering.preset.toUpperCase()}" aplicado al bus principal`, 'success');
+                const label =
+                  MASTERING_PRESET_INFO.find((p) => p.id === mastering.preset)?.name ??
+                  mastering.preset;
+                addToast(`Master "${label}" aplicado al bus principal`, 'success');
               }}
               className="px-5 py-2 rounded-lg text-xs font-bold bg-[#F12C18] hover:bg-[#FF3E29] text-white"
             >

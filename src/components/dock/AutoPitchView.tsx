@@ -7,11 +7,11 @@ import type { AutoPitchMode, AutoPitchTelemetry, NoteName, ScaleType } from '../
 import { Knob } from '../common/Knob';
 
 const MODES: { id: AutoPitchMode; name: string; desc: string }[] = [
-  { id: 'classic', name: 'Classic', desc: 'Corrección natural' },
-  { id: 'duet', name: 'Duet', desc: 'Voz + armonía +3ra' },
-  { id: 'robot', name: 'Robot', desc: 'Retune metálico' },
-  { id: 'big-harmony', name: 'Big Harmony', desc: 'Coro estéreo 3 voces' },
-  { id: 'modern-rap', name: 'Modern Rap', desc: 'Snap rápido + brillo' },
+  { id: 'classic', name: 'Natural', desc: 'Corrección transparente' },
+  { id: 'duet', name: 'Dúo', desc: 'Voz + armonía +3ra' },
+  { id: 'robot', name: 'Robótico', desc: 'Retune electrónico' },
+  { id: 'big-harmony', name: 'Coro Estéreo', desc: 'Armonía de 3 voces' },
+  { id: 'modern-rap', name: 'Urbano Snap', desc: 'Ajuste rápido + brillo' },
 ];
 
 export const AutoPitchView: React.FC = () => {
@@ -42,7 +42,7 @@ export const AutoPitchView: React.FC = () => {
   if (!track) {
     return (
       <div className="h-full flex items-center justify-center text-xs text-[#7A7A86]">
-        Seleccioná una pista para configurar AutoPitch.
+        Seleccioná una pista para configurar PitchTune.
       </div>
     );
   }
@@ -100,13 +100,13 @@ export const AutoPitchView: React.FC = () => {
                 ? 'bg-[#F12C18] border-[#FF5E4E] text-white shadow-[0_0_16px_rgba(241,44,24,0.45)]'
                 : 'bg-[#22222A] border-[#343440] text-[#7A7A86] hover:text-white'
             }`}
-            title="Encender/Apagar AutoPitch"
+            title="Encender/Apagar PitchTune"
           >
             <Power size={18} />
           </button>
           <div>
             <div className="text-sm font-bold text-white flex items-center gap-2">
-              AutoPitch
+              PitchTune
               <span
                 className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase ${
                   ap.enabled ? 'bg-[#F12C18]/20 text-[#FF6454]' : 'bg-[#26262E] text-[#7A7A86]'
@@ -171,7 +171,7 @@ export const AutoPitchView: React.FC = () => {
         </div>
       </div>
 
-      {/* CENTER: Big BandLab Intensity Wheel + Speed Knob */}
+      {/* CENTER: Big Intensity Wheel + Speed Knob */}
       <div className="flex items-center gap-6 shrink-0">
         <div
           className="relative cursor-ns-resize select-none"

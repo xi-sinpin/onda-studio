@@ -140,7 +140,7 @@ export function scheduleSynthNote(
     }
 
     case 'electric-piano': {
-      // FM Rhodes-style chime + warm sine body
+      // FM electric tine chime + warm sine body
       const carrier = ctx.createOscillator();
       carrier.type = 'sine';
       carrier.frequency.setValueAtTime(freq, t0);

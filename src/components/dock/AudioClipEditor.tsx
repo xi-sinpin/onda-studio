@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { ArrowLeftRight, Sparkles } from 'lucide-react';
+import { ArrowLeftRight, Sparkles, Timer } from 'lucide-react';
 import type { Clip, Track } from '../../types/studio';
 import { useStudioStore } from '../../store/useStudioStore';
 import { audioBufferRegistry, createNormalizedBuffer } from '../../audio/AudioBufferRegistry';
@@ -10,6 +10,7 @@ import { Knob } from '../common/Knob';
 export const AudioClipEditor: React.FC<{ track: Track; clip: Clip }> = ({ track, clip }) => {
   const bpm = useStudioStore((s) => s.project.bpm);
   const updateClip = useStudioStore((s) => s.updateClip);
+  const setModal = useStudioStore((s) => s.setModal);
   const addToast = useStudioStore((s) => s.addToast);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -74,9 +75,23 @@ export const AudioClipEditor: React.FC<{ track: Track; clip: Clip }> = ({ track,
           <span className="text-[10.5px] font-mono text-[#8E8E9A]">
             {beatsToSeconds(clip.durationBeats, bpm).toFixed(2)}s
           </span>
+          {Boolean(clip.appliedLatencyMs) && (
+            <span className="px-1.5 py-0.5 rounded bg-[#06B6D4]/15 border border-[#06B6D4]/40 text-[10px] font-mono text-[#22D3EE]">
+              {(clip.appliedLatencyMs ?? 0) > 0
+                ? `-${clip.appliedLatencyMs}ms`
+                : `+${Math.abs(clip.appliedLatencyMs ?? 0)}ms`}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => setModal('latency', true)}
+            title="Abrir calibración y ajuste de latencia del clip"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-[#22222A] hover:bg-[#06B6D4] hover:text-[#082F38] border border-[#32323D] text-[#D8D8E2] transition-colors"
+          >
+            <Timer size={12} /> Latencia
+          </button>
           <button
             onClick={() => updateClip(clip.id, { reversed: !clip.reversed }, true)}
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors ${

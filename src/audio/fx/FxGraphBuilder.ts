@@ -129,7 +129,7 @@ export function createAutoPitchNode(
   projectScale: ScaleType,
   onTelemetry?: (t: AutoPitchTelemetry) => void
 ): BuiltAutoPitchNode {
-  const node = new AudioWorkletNode(ctx, 'autopitch-processor', {
+  const node = new AudioWorkletNode(ctx, 'pitchtune-processor', {
     numberOfInputs: 1,
     numberOfOutputs: 1,
     outputChannelCount: [2],

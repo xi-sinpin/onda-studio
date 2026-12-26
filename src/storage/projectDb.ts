@@ -35,7 +35,7 @@ interface StudioDbSchema extends DBSchema {
   };
 }
 
-const DB_NAME = 'bandlab-studio-db';
+const DB_NAME = 'onda-studio-db';
 const DB_VERSION = 1;
 
 let dbPromise: Promise<IDBPDatabase<StudioDbSchema>> | null = null;

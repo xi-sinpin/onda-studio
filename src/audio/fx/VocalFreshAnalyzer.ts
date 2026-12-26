@@ -36,7 +36,7 @@ export const VOCAL_FRESH_STYLES: VocalFreshStyleMeta[] = [
   {
     id: 'pop-brillante',
     name: 'Pop Brillante',
-    tagline: 'Brillo cristalino estilo Fresh Air y espacio limpio',
+    tagline: 'Brillo cristalino en agudos y espacio limpio',
     targetRmsDb: -16.0,
     baseHpf: 96,
     mudSensitivity: 1.05,

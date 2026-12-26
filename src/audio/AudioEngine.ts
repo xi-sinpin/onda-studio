@@ -32,6 +32,13 @@ import { scheduleSynthNote } from './instruments/SynthEngine';
 import { triggerDrumSound } from './instruments/DrumEngine';
 import { triggerSamplerPad, type ActiveSamplerVoice } from './instruments/SamplerEngine';
 import { useStudioStore } from '../store/useStudioStore';
+import {
+  getHardwareLatencyInfo,
+  runLatencyCalibrationTest,
+  type LatencyCalibrationProgress,
+  type LatencyCalibrationResult,
+  type LatencyHardwareInfo,
+} from './LatencyCalibrator';
 import dspWorkletCode from './worklets/dsp-processors.js?raw';
 
 const loadedWorkletContexts = new WeakSet<BaseAudioContext>();
@@ -59,6 +66,7 @@ async function ensureWorkletsLoaded(ctx: BaseAudioContext): Promise<void> {
 interface TrackAudioGraph {
   id: string;
   inputGain: GainNode;
+  directMonitorGain: GainNode;
   autoPitch: BuiltAutoPitchNode | null;
   fxChainGain: GainNode;
   fxNodes: BuiltFxNode[];
@@ -68,7 +76,7 @@ interface TrackAudioGraph {
   splitter: ChannelSplitterNode;
   analyserL: AnalyserNode;
   analyserR: AnalyserNode;
-  monitorConnected: boolean;
+  monitorMode: 'none' | 'direct' | 'fx';
 }
 
 class AudioEngineImpl {
@@ -99,7 +107,10 @@ class AudioEngineImpl {
   private recChunksR: Float32Array[] = [];
   private recTotalSamples = 0;
   private recStartBeat = 0;
+  private recAnchorCtxTime = 0;
+  private recArmedCtxTime = 0;
   private recTrackIds: string[] = [];
+  private calibratingLatency = false;
 
   // Transport scheduler
   private schedulerTimer: number | null = null;
@@ -181,9 +192,11 @@ class AudioEngineImpl {
 
         if (!this.unsubStore) {
           let prevProject = useStudioStore.getState().project;
+          let prevLowLat = useStudioStore.getState().lowLatencyMonitor;
           this.unsubStore = useStudioStore.subscribe((state) => {
-            if (state.project !== prevProject) {
+            if (state.project !== prevProject || state.lowLatencyMonitor !== prevLowLat) {
               prevProject = state.project;
+              prevLowLat = state.lowLatencyMonitor;
               this.syncGraphWithProject(state.project);
             }
           });
@@ -272,6 +285,8 @@ class AudioEngineImpl {
   private createTrackGraph(ctx: AudioContext, track: Track, project: ProjectData): TrackAudioGraph {
     const inputGain = ctx.createGain();
     inputGain.gain.value = 1;
+    const directMonitorGain = ctx.createGain();
+    directMonitorGain.gain.value = 1;
     const fxChainGain = ctx.createGain();
     fxChainGain.gain.value = 1;
     const volumeGain = ctx.createGain();
@@ -297,7 +312,7 @@ class AudioEngineImpl {
         inputGain.connect(autoPitch.input);
         autoPitch.output.connect(fxChainGain);
       } catch (err) {
-        console.error(`Error creando AutoPitch en pista "${track.name}":`, err);
+        console.error(`Error creando PitchTune en pista "${track.name}":`, err);
         autoPitch = null;
         inputGain.connect(fxChainGain);
       }
@@ -305,6 +320,7 @@ class AudioEngineImpl {
       inputGain.connect(fxChainGain);
     }
 
+    directMonitorGain.connect(volumeGain);
     volumeGain.connect(panner);
     panner.connect(splitter);
     splitter.connect(analyserL, 0);
@@ -316,6 +332,7 @@ class AudioEngineImpl {
     const graph: TrackAudioGraph = {
       id: track.id,
       inputGain,
+      directMonitorGain,
       autoPitch,
       fxChainGain,
       fxNodes: [],
@@ -325,7 +342,7 @@ class AudioEngineImpl {
       splitter,
       analyserL,
       analyserR,
-      monitorConnected: false,
+      monitorMode: 'none',
     };
 
     this.rebuildTrackFxChain(ctx, graph, track, project.bpm);
@@ -371,9 +388,11 @@ class AudioEngineImpl {
   }
 
   private disposeTrackGraph(graph: TrackAudioGraph): void {
-    if (this.micSource && graph.monitorConnected) {
+    if (this.micSource && graph.monitorMode !== 'none') {
       try {
-        this.micSource.disconnect(graph.inputGain);
+        this.micSource.disconnect(
+          graph.monitorMode === 'direct' ? graph.directMonitorGain : graph.inputGain
+        );
       } catch {
         // ignore
       }
@@ -382,6 +401,7 @@ class AudioEngineImpl {
     graph.autoPitch?.dispose();
     [
       graph.inputGain,
+      graph.directMonitorGain,
       graph.fxChainGain,
       graph.volumeGain,
       graph.panner,
@@ -456,19 +476,32 @@ class AudioEngineImpl {
         graph.panner.pan.setTargetAtTime(effPan, t, 0.015);
       }
 
-      // Live input monitoring routing
-      if (this.micSource) {
-        if (track.monitor && !graph.monitorConnected) {
-          this.micSource.connect(graph.inputGain);
-          graph.monitorConnected = true;
-        } else if (!track.monitor && graph.monitorConnected) {
+      // Live input monitoring routing (direct bypasses PitchTune/FX latency; silenced during calibration)
+      const desiredMode: 'none' | 'direct' | 'fx' =
+        !this.micSource || !track.monitor || this.calibratingLatency
+          ? 'none'
+          : useStudioStore.getState().lowLatencyMonitor
+            ? 'direct'
+            : 'fx';
+
+      if (this.micSource && desiredMode !== graph.monitorMode) {
+        if (graph.monitorMode !== 'none') {
           try {
-            this.micSource.disconnect(graph.inputGain);
+            this.micSource.disconnect(
+              graph.monitorMode === 'direct' ? graph.directMonitorGain : graph.inputGain
+            );
           } catch {
             // ignore
           }
-          graph.monitorConnected = false;
         }
+        if (desiredMode !== 'none') {
+          this.micSource.connect(
+            desiredMode === 'direct' ? graph.directMonitorGain : graph.inputGain
+          );
+        }
+        graph.monitorMode = desiredMode;
+      } else if (!this.micSource) {
+        graph.monitorMode = 'none';
       }
     }
   }
@@ -968,7 +1001,7 @@ class AudioEngineImpl {
       this.micStream = null;
       this.micAnalyser = null;
       this.trackGraphs.forEach((g) => {
-        g.monitorConnected = false;
+        g.monitorMode = 'none';
       });
     }
 
@@ -987,14 +1020,25 @@ class AudioEngineImpl {
             echoCancellation: false,
             noiseSuppression: false,
             autoGainControl: false,
-          },
+            latency: { ideal: 0 },
+          } as MediaTrackConstraints,
         });
-      } catch (constraintErr) {
-        const name = constraintErr instanceof Error ? constraintErr.name : '';
-        if (name === 'OverconstrainedError' || name === 'TypeError') {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (firstErr) {
+        const firstName = firstErr instanceof Error ? firstErr.name : '';
+        if (firstName === 'OverconstrainedError' || firstName === 'TypeError') {
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({
+              audio: {
+                echoCancellation: false,
+                noiseSuppression: false,
+                autoGainControl: false,
+              },
+            });
+          } catch {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          }
         } else {
-          throw constraintErr;
+          throw firstErr;
         }
       }
 
@@ -1116,6 +1160,49 @@ class AudioEngineImpl {
     }
   }
 
+  getHardwareLatencyInfo(): LatencyHardwareInfo {
+    return getHardwareLatencyInfo(this.ctx);
+  }
+
+  async runLatencyCalibration(
+    onProgress?: (p: LatencyCalibrationProgress) => void,
+    signal?: AbortSignal
+  ): Promise<LatencyCalibrationResult> {
+    if (this.isPlaying) {
+      this.stop();
+    }
+    const stream = await this.ensureMicrophone();
+    if (!stream || !this.ctx || !this.micSource) {
+      return {
+        ok: false,
+        measuredMs: 0,
+        confidence: 0,
+        pulsesDetected: 0,
+        totalPulses: 5,
+        pulseLagsMs: [],
+        peakMicLevel: 0,
+        reason: 'no-mic',
+        message:
+          'No se pudo acceder al micrófono. Verificá los permisos del navegador o usá el deslizador manual.',
+      };
+    }
+
+    this.calibratingLatency = true;
+    this.syncGraphWithProject(useStudioStore.getState().project);
+    try {
+      return await runLatencyCalibrationTest({
+        ctx: this.ctx,
+        micSource: this.micSource,
+        workletsReady: this.workletsReady,
+        onProgress,
+        signal,
+      });
+    } finally {
+      this.calibratingLatency = false;
+      this.syncGraphWithProject(useStudioStore.getState().project);
+    }
+  }
+
   private async beginActualRecording(trackIds: string[]): Promise<void> {
     if (!this.ctx || !this.micSource) return;
     const ctx = this.ctx;
@@ -1127,8 +1214,19 @@ class AudioEngineImpl {
     this.recChunksL = [];
     this.recChunksR = [];
     this.recTotalSamples = 0;
-    this.recStartBeat = store.playheadBeat;
     this.recTrackIds = trackIds;
+
+    if (this.isPlaying) {
+      this.recStartBeat = this.getCurrentBeat();
+    } else {
+      this.recStartBeat = store.playheadBeat;
+      await this.play(this.recStartBeat);
+    }
+
+    const beatStartCtxTime = this.beatToCtxTime(this.recStartBeat, store.project.bpm);
+    const armTime = Math.max(ctx.currentTime, beatStartCtxTime);
+    this.recAnchorCtxTime = beatStartCtxTime;
+    this.recArmedCtxTime = armTime;
 
     if (!this.recorderSilentGain) {
       this.recorderSilentGain = ctx.createGain();
@@ -1157,7 +1255,7 @@ class AudioEngineImpl {
           this.micSource.connect(this.recorderNode);
           this.recorderNode.connect(this.recorderSilentGain);
         }
-        this.recorderNode.parameters.get('recording')?.setValueAtTime(1, ctx.currentTime);
+        this.recorderNode.parameters.get('recording')?.setValueAtTime(1, armTime);
         usingWorklet = true;
       } catch (err) {
         console.warn('AudioWorklet recorder falló, usando ScriptProcessorNode fallback:', err);
@@ -1185,10 +1283,6 @@ class AudioEngineImpl {
     this.isRecording = true;
     store.setIsRecording(true);
     store.addToast('Grabando...', 'info');
-
-    if (!this.isPlaying) {
-      await this.play(this.recStartBeat);
-    }
   }
 
   stopRecording(): void {
@@ -1202,6 +1296,8 @@ class AudioEngineImpl {
     const store = useStudioStore.getState();
     store.setIsRecording(false);
     const startBeat = this.recStartBeat;
+    const anchorCtxTime = this.recAnchorCtxTime;
+    const armedCtxTime = this.recArmedCtxTime;
     const trackIds = [...this.recTrackIds];
 
     // Wait briefly for in-flight AudioWorklet flush message
@@ -1228,28 +1324,54 @@ class AudioEngineImpl {
       }
       const bufferId = uid('rec');
       audioBufferRegistry.set(bufferId, ab);
-      const durBeats = secondsToBeats(ab.duration, store.project.bpm);
+
+      const latencyMs = useStudioStore.getState().recordingLatencyMs;
+      const netOffsetSec = anchorCtxTime - armedCtxTime + latencyMs / 1000;
+      const bpm = useStudioStore.getState().project.bpm;
+
+      let offsetSec = 0;
+      let clipStartBeat = startBeat;
+      let durBeats = secondsToBeats(ab.duration, bpm);
+
+      if (netOffsetSec >= 0) {
+        offsetSec = clamp(netOffsetSec, 0, Math.max(0, ab.duration - 0.1));
+        clipStartBeat = startBeat;
+        durBeats = secondsToBeats(Math.max(0.1, ab.duration - offsetSec), bpm);
+      } else {
+        offsetSec = 0;
+        clipStartBeat = Math.max(0, startBeat + secondsToBeats(-netOffsetSec, bpm));
+        durBeats = secondsToBeats(ab.duration, bpm);
+      }
 
       for (const trackId of trackIds) {
-        const track = store.project.tracks.find((t) => t.id === trackId);
+        const track = useStudioStore.getState().project.tracks.find((t) => t.id === trackId);
         if (!track) continue;
         const clip: Clip = {
           id: uid('clip'),
           trackId,
           name: `Toma ${new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}`,
           type: 'audio',
-          startBeat,
+          startBeat: clipStartBeat,
           durationBeats: Math.max(0.5, durBeats),
-          offsetSec: 0,
+          offsetSec,
           loopLengthBeats: 0,
           gainDb: 0,
           fadeInSec: 0.01,
           fadeOutSec: 0.01,
           audioBufferId: bufferId,
+          appliedLatencyMs: latencyMs,
         };
         store.addClip(clip);
       }
-      store.addToast('Toma guardada en la línea de tiempo', 'success');
+
+      if (latencyMs !== 0) {
+        store.addToast(
+          `Toma guardada y alineada (${latencyMs > 0 ? '-' : '+'}${Math.abs(latencyMs)} ms compensados)`,
+          'success'
+        );
+      } else {
+        store.addToast('Toma guardada en la línea de tiempo', 'success');
+      }
     }, 90);
   }
 
@@ -1529,7 +1651,7 @@ class AudioEngineImpl {
     const proj = useStudioStore.getState().project;
     options.onProgress?.(15, 'Renderizando mezcla con OfflineAudioContext...');
     const buffer = await this.renderProjectOffline(proj, undefined, true);
-    const safeName = proj.name.replace(/[^\w\- áéíóúÁÉÍÓÚñÑ]/g, '').trim() || 'BandLab_Mix';
+    const safeName = proj.name.replace(/[^\w\- áéíóúÁÉÍÓÚñÑ]/g, '').trim() || 'OndaStudio_Mix';
 
     if (options.format === 'wav') {
       options.onProgress?.(75, `Codificando WAV (${options.bitDepth}-bit)...`);
@@ -1567,7 +1689,7 @@ class AudioEngineImpl {
     options.onProgress?.(95, 'Empaquetando Stems en ZIP...');
     const zip = buildZip(files);
     options.onProgress?.(100, '¡Stems listos!');
-    const safeName = proj.name.replace(/[^\w\-]/g, '_') || 'BandLab_Project';
+    const safeName = proj.name.replace(/[^\w\-]/g, '_') || 'OndaStudio_Project';
     return { data: zip, filename: `${safeName}_Stems.zip`, mimeType: 'application/zip' };
   }
 }

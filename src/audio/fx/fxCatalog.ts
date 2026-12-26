@@ -113,8 +113,8 @@ export const FX_CATALOG: FxPluginMeta[] = [
   },
   {
     type: 'bl-1176',
-    name: 'BL 1176',
-    shortName: '1176',
+    name: 'FET-76 Comp',
+    shortName: 'FET-76',
     category: 'Dinámica',
     color: '#38BDF8',
     description: 'Compresor FET ultrarrápido clásico de estudio con pegada y carácter.',
@@ -135,8 +135,8 @@ export const FX_CATALOG: FxPluginMeta[] = [
   },
   {
     type: 'ba-2a',
-    name: 'BA-2A',
-    shortName: 'BA-2A',
+    name: 'Opto-2A Tube',
+    shortName: 'OPTO-2A',
     category: 'Dinámica',
     color: '#E5E7EB',
     description: 'Compresor óptico valvular cálido y musical ideal para voces y bajos.',
@@ -179,8 +179,8 @@ export const FX_CATALOG: FxPluginMeta[] = [
   // ========== EQ Y FILTROS ==========
   {
     type: 'eq3-m',
-    name: 'EQ3-M',
-    shortName: 'EQ3-M',
+    name: 'EQ-3 Studio',
+    shortName: 'EQ-3',
     category: 'EQ y Filtros',
     color: '#F59E0B',
     description: 'Ecualizador musical de 3 bandas (Graves, Medios, Agudos).',
@@ -252,8 +252,8 @@ export const FX_CATALOG: FxPluginMeta[] = [
   },
   {
     type: 'space-maker',
-    name: 'Space Maker',
-    shortName: 'SPACE',
+    name: 'Cosmic Hall',
+    shortName: 'COSMIC',
     category: 'Reverb',
     color: '#2563EB',
     description: 'Reverb atmosférica amplia y envolvente para voces etéreas y pads.',
@@ -337,8 +337,8 @@ export const FX_CATALOG: FxPluginMeta[] = [
   },
   {
     type: 'd-delay',
-    name: 'D-Delay',
-    shortName: 'D-DELAY',
+    name: 'Sync Delay',
+    shortName: 'SYNC DLY',
     category: 'Delay',
     color: '#34D399',
     description: 'Delay digital limpio de alta precisión sincronizado al BPM.',
@@ -423,7 +423,7 @@ export const FX_CATALOG: FxPluginMeta[] = [
     shortName: 'ROTARY',
     category: 'Modulación',
     color: '#38BDF8',
-    description: 'Simulación de altavoz giratorio Leslie con movimiento Doppler estéreo.',
+    description: 'Simulación de altavoz giratorio clásico con movimiento Doppler estéreo.',
     params: [
       { key: 'rate', label: 'Veloc.', type: 'knob', min: 0.4, max: 8, step: 0.1, unit: 'Hz', defaultValue: 3.2 },
       { key: 'depth', label: 'Prof.', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 72 },
@@ -551,8 +551,8 @@ export const FX_CATALOG: FxPluginMeta[] = [
   },
   {
     type: 'dimension-b',
-    name: 'Dimension B',
-    shortName: 'DIM-B',
+    name: 'Stereo Wide D',
+    shortName: 'WIDE-D',
     category: 'Tono y Espacialidad',
     color: '#E11D48',
     description: 'Ensanchador estéreo espacial estilo chorus multidimensional.',
@@ -659,7 +659,7 @@ export const FX_PRESETS: FxPreset[] = [
     id: 'trap-vocal',
     name: 'Trap Vocal',
     category: 'Voz',
-    description: 'Presencia al frente con Space Maker, Ping Pong y doble compresión.',
+    description: 'Presencia al frente con Cosmic Hall, Ping Pong y doble compresión.',
     chain: [
       { type: 'hp-lp-filter', params: { hpFreq: 120, lpFreq: 18000, q: 0.8 } },
       { type: 'bl-1176', params: { threshold: -24, ratio: 12, attack: 0.8, release: 80, makeup: 6, mix: 100 } },
@@ -701,7 +701,7 @@ export const FX_PRESETS: FxPreset[] = [
     id: 'bedroom-pop',
     name: 'Bedroom Pop',
     category: 'Voz',
-    description: 'Voz íntima y ancha con Chorus, Dimension B y reverb soñadora.',
+    description: 'Voz íntima y ancha con Chorus, Stereo Wide D y reverb soñadora.',
     chain: [
       { type: 'ba-2a', params: { threshold: -22, makeup: 4, mix: 100 } },
       { type: 'eq3-m', params: { low: -1.5, mid: 0.5, midFreq: 1500, high: 3 } },

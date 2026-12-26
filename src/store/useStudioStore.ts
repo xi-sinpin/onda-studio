@@ -24,13 +24,37 @@ import type {
   Track,
   TrackType,
 } from '../types/studio';
-import { TRACK_COLORS, uid, clamp, snapBeat } from '../utils/music';
+import { TRACK_COLORS, uid, clamp, snapBeat, secondsToBeats } from '../utils/music';
+import { audioBufferRegistry } from '../audio/AudioBufferRegistry';
 import { FX_PRESETS, createFxInstance } from '../audio/fx/fxCatalog';
 import { createDefaultDrumMachine } from '../audio/instruments/DrumEngine';
 import { createDefaultSamplerPads } from '../audio/instruments/SamplerEngine';
 import { INSTRUMENT_PRESETS } from '../audio/instruments/SynthEngine';
 
 const MAX_HISTORY = 50;
+const LATENCY_STORAGE_KEY = 'onda_studio_latency_ms';
+const LOW_LATENCY_MON_STORAGE_KEY = 'onda_studio_low_latency_mon';
+
+function loadStoredLatencyMs(): number {
+  try {
+    const raw = window.localStorage.getItem(LATENCY_STORAGE_KEY);
+    if (raw === null) return 0;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? clamp(Math.round(parsed), -150, 400) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function loadStoredLowLatencyMon(): boolean {
+  try {
+    const raw = window.localStorage.getItem(LOW_LATENCY_MON_STORAGE_KEY);
+    if (raw === null) return true;
+    return raw !== 'false';
+  } catch {
+    return true;
+  }
+}
 
 function cloneProject(p: ProjectData): ProjectData {
   return JSON.parse(JSON.stringify(p)) as ProjectData;
@@ -246,12 +270,17 @@ export interface StudioStore {
   countInRemaining: number; // 0 = inactive
   playheadBeat: number;
 
+  // Latency compensation
+  recordingLatencyMs: number;
+  lowLatencyMonitor: boolean;
+
   // Modals
   showAddTrackModal: boolean;
   showMasteringModal: boolean;
   showProjectsModal: boolean;
   showExportModal: boolean;
   showAddFxModal: boolean;
+  showLatencyModal: boolean;
   toasts: ToastMessage[];
 
   // History
@@ -288,10 +317,12 @@ export interface StudioStore {
   setIsRecording: (recording: boolean) => void;
   setCountInRemaining: (beats: number) => void;
   setPlayheadBeat: (beat: number) => void;
+  setRecordingLatencyMs: (ms: number) => void;
+  setLowLatencyMonitor: (enabled: boolean) => void;
 
   // Modals
   setModal: (
-    modal: 'addTrack' | 'mastering' | 'projects' | 'export' | 'addFx',
+    modal: 'addTrack' | 'mastering' | 'projects' | 'export' | 'addFx' | 'latency',
     open: boolean
   ) => void;
   addToast: (message: string, kind?: ToastMessage['kind']) => void;
@@ -307,7 +338,7 @@ export interface StudioStore {
   toggleArm: (trackId: string) => void;
   toggleMonitor: (trackId: string) => void;
 
-  // FX & AutoPitch
+  // FX & PitchTune
   addFxPlugin: (trackId: string, type: FxPluginType) => void;
   removeFxPlugin: (trackId: string, fxId: string) => void;
   toggleFxPlugin: (trackId: string, fxId: string) => void;
@@ -328,6 +359,7 @@ export interface StudioStore {
   // Clips
   addClip: (clip: Clip) => void;
   updateClip: (clipId: string, patch: Partial<Clip>, recordHistory?: boolean) => void;
+  realignClipLatency: (clipId: string, targetLatencyMs: number) => void;
   deleteClip: (clipId: string) => void;
   duplicateClip: (clipId: string) => void;
   sliceClipAtBeat: (clipId: string, beat: number) => void;
@@ -380,11 +412,15 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   countInRemaining: 0,
   playheadBeat: 0,
 
+  recordingLatencyMs: loadStoredLatencyMs(),
+  lowLatencyMonitor: loadStoredLowLatencyMon(),
+
   showAddTrackModal: false,
   showMasteringModal: false,
   showProjectsModal: false,
   showExportModal: false,
   showAddFxModal: false,
+  showLatencyModal: false,
   toasts: [],
 
   pushHistory: () => {
@@ -512,12 +548,32 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   setCountInRemaining: (countInRemaining) => set({ countInRemaining }),
   setPlayheadBeat: (playheadBeat) => set({ playheadBeat: Math.max(0, playheadBeat) }),
 
+  setRecordingLatencyMs: (ms) => {
+    const clamped = clamp(Math.round(ms), -150, 400);
+    try {
+      window.localStorage.setItem(LATENCY_STORAGE_KEY, String(clamped));
+    } catch {
+      // ignore storage quota / privacy errors
+    }
+    set({ recordingLatencyMs: clamped });
+  },
+
+  setLowLatencyMonitor: (enabled) => {
+    try {
+      window.localStorage.setItem(LOW_LATENCY_MON_STORAGE_KEY, String(enabled));
+    } catch {
+      // ignore storage quota / privacy errors
+    }
+    set({ lowLatencyMonitor: enabled });
+  },
+
   setModal: (modal, open) => {
     if (modal === 'addTrack') set({ showAddTrackModal: open });
     if (modal === 'mastering') set({ showMasteringModal: open });
     if (modal === 'projects') set({ showProjectsModal: open });
     if (modal === 'export') set({ showExportModal: open });
     if (modal === 'addFx') set({ showAddFxModal: open });
+    if (modal === 'latency') set({ showLatencyModal: open });
   },
 
   addToast: (message, kind = 'info') => {
@@ -920,6 +976,60 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       project: {
         ...s.project,
         clips: s.project.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)),
+      },
+    }));
+  },
+
+  realignClipLatency: (clipId, targetLatencyMs) => {
+    const { project } = get();
+    const clip = project.clips.find((c) => c.id === clipId);
+    if (!clip || clip.type !== 'audio' || !clip.audioBufferId) return;
+    const prevMs = clip.appliedLatencyMs ?? 0;
+    const deltaSec = (targetLatencyMs - prevMs) / 1000;
+    if (Math.abs(deltaSec) < 0.0005) return;
+
+    const buffer = audioBufferRegistry.get(clip.audioBufferId);
+    const maxBufferDur = buffer ? buffer.duration : Number.POSITIVE_INFINITY;
+    const currentOffset = clip.offsetSec;
+    const rawNewOffset = currentOffset + deltaSec;
+
+    let newOffsetSec: number;
+    let newStartBeat = clip.startBeat;
+    let newDurationBeats = clip.durationBeats;
+
+    if (rawNewOffset >= 0) {
+      newOffsetSec = Math.min(rawNewOffset, Math.max(0, maxBufferDur - 0.1));
+      const appliedDeltaSec = newOffsetSec - currentOffset;
+      const currentDurSec = (clip.durationBeats * 60) / project.bpm;
+      const remainingSec = Math.min(
+        Math.max(0.1, currentDurSec - appliedDeltaSec),
+        Math.max(0.1, maxBufferDur - newOffsetSec)
+      );
+      newDurationBeats = Math.max(0.25, secondsToBeats(remainingSec, project.bpm));
+    } else {
+      const overshootSec = -rawNewOffset;
+      newOffsetSec = 0;
+      newStartBeat = Math.max(0, clip.startBeat + secondsToBeats(overshootSec, project.bpm));
+      const currentDurSec = (clip.durationBeats * 60) / project.bpm;
+      const grownSec = Math.min(maxBufferDur, currentDurSec + currentOffset);
+      newDurationBeats = Math.max(0.25, secondsToBeats(grownSec, project.bpm));
+    }
+
+    get().pushHistory();
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) =>
+          c.id === clipId
+            ? {
+                ...c,
+                offsetSec: newOffsetSec,
+                startBeat: newStartBeat,
+                durationBeats: newDurationBeats,
+                appliedLatencyMs: Math.round(targetLatencyMs),
+              }
+            : c
+        ),
       },
     }));
   },

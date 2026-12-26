@@ -114,6 +114,7 @@ export interface Clip {
   fadeOutSec: number;
   audioBufferId?: string;
   reversed?: boolean;
+  appliedLatencyMs?: number;
   notes?: MidiNote[];
   drumPatternId?: DrumPatternId;
 }

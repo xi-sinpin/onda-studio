@@ -1,4 +1,4 @@
-// BandLab Studio — AudioWorkletProcessors de baja latencia
+// Onda Studio — AudioWorkletProcessors de baja latencia
 // Compatible con AudioContext en tiempo real y OfflineAudioContext.
 
 const SCALE_INTERVALS = {
@@ -64,9 +64,9 @@ function dbToLin(db) {
 }
 
 // =========================================================================
-// 1. AUTOPITCH PROCESSOR (YIN detector + Granular Dual-Head Pitch Shifter)
+// 1. PITCHTUNE PROCESSOR (YIN detector + Granular Dual-Head Pitch Shifter)
 // =========================================================================
-class AutoPitchProcessor extends AudioWorkletProcessor {
+class PitchTuneProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
       { name: 'enabled', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
@@ -355,7 +355,7 @@ class AutoPitchProcessor extends AudioWorkletProcessor {
 }
 
 // =========================================================================
-// 2. DYNAMICS PROCESSOR (Noise Gate, BL 1176, BA-2A, Limiter, DeEsser)
+// 2. DYNAMICS PROCESSOR (Noise Gate, FET-76, Opto-2A, Limiter, DeEsser)
 // =========================================================================
 class DynamicsProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -455,7 +455,7 @@ class DynamicsProcessor extends AudioWorkletProcessor {
         outL[i] = sL * this.gateGain;
         if (outR) outR[i] = sR * this.gateGain;
       } else if (mode === 1) {
-        // BL 1176 FET Compressor
+        // FET-76 Compressor
         const fetAtt = Math.exp(-1 / (clamp(attackMs, 0.05, 40) * 0.001 * this.sr));
         if (absPeak > this.env) this.env = fetAtt * this.env + (1 - fetAtt) * absPeak;
         else this.env = relCoeff * this.env + (1 - relCoeff) * absPeak;
@@ -476,7 +476,7 @@ class DynamicsProcessor extends AudioWorkletProcessor {
         outL[i] = sL * (1 - mix) + wL * mix;
         if (outR) outR[i] = sR * (1 - mix) + wR * mix;
       } else if (mode === 2) {
-        // BA-2A Optical Compressor (program-dependent dual release + soft knee)
+        // Opto-2A Optical Compressor (program-dependent dual release + soft knee)
         const optoAtt = Math.exp(-1 / (0.01 * this.sr));
         if (absPeak > this.env) this.env = optoAtt * this.env + (1 - optoAtt) * absPeak;
         else this.env = Math.exp(-1 / (0.08 * this.sr)) * this.env + (1 - Math.exp(-1 / (0.08 * this.sr))) * absPeak;
@@ -816,7 +816,7 @@ class RecorderProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('autopitch-processor', AutoPitchProcessor);
+registerProcessor('pitchtune-processor', PitchTuneProcessor);
 registerProcessor('dynamics-processor', DynamicsProcessor);
 registerProcessor('saturator-processor', SaturatorProcessor);
 registerProcessor('pitch-shifter-processor', PitchShifterProcessor);

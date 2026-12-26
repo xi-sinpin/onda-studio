@@ -379,28 +379,28 @@ export const MASTERING_PRESET_INFO: {
 }[] = [
   {
     id: 'universal',
-    name: 'Universal',
+    name: 'Equilibrio',
     tagline: 'Equilibrado y listo para streaming',
     description: 'Balance ideal para pop, hip-hop, rock e indie con punch suave a -14 LUFS.',
     color: '#3B82F6',
   },
   {
     id: 'fire',
-    name: 'Fire',
+    name: 'Impacto',
     tagline: 'Graves profundos y pegada moderna',
     description: 'Realce sub-grave, saturación cálida y limitación energética para trap y urbano.',
     color: '#F12C18',
   },
   {
     id: 'clarity',
-    name: 'Clarity',
+    name: 'Cristal',
     tagline: 'Agudos cristalinos y amplitud estéreo',
     description: 'Más aire en frecuencias altas y separación estéreo limpia para voces y acústicos.',
     color: '#10B981',
   },
   {
     id: 'tape',
-    name: 'Tape',
+    name: 'Analógico',
     tagline: 'Calidez analógica de cinta magnética',
     description: 'Compresión cohesiva con armónicos analógicos y agudos redondeados tipo estudio.',
     color: '#F59E0B',
