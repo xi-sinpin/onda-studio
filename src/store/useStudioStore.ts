@@ -88,36 +88,7 @@ export function createTrackFactory(
   };
 
   const fxChain: FxPluginInstance[] = [];
-  let fxPresetName: string | undefined;
-
-  if (type === 'guitar') {
-    fxChain.push(createFxInstance('noise-gate', { threshold: -40 }));
-    fxChain.push(
-      createFxInstance('guitar-amp', {
-        ampMode: 'crunch',
-        cabinet: '4x12-modern',
-        gain: 55,
-      })
-    );
-    fxChain.push(createFxInstance('spring-reverb', { mix: 20, decay: 1.5, tone: 58 }));
-    fxPresetName = 'Crunch Amp';
-  } else if (type === 'bass') {
-    fxChain.push(
-      createFxInstance('bass-amp', {
-        cabinet: '8x10-bass',
-        gain: 38,
-        bass: 3.5,
-      })
-    );
-    fxChain.push(createFxInstance('bl-1176', { threshold: -20, ratio: 4, makeup: 2 }));
-    fxPresetName = 'Bass Classic';
-  } else if (type === 'voice') {
-    const clean = FX_PRESETS.find((p) => p.id === 'clean-studio');
-    if (clean) {
-      clean.chain.forEach((item) => fxChain.push(createFxInstance(item.type, item.params)));
-      fxPresetName = clean.name;
-    }
-  }
+  const fxPresetName: string | undefined = undefined;
 
   return {
     id: uid('trk'),
@@ -155,84 +126,20 @@ export function createTrackFactory(
 }
 
 function createInitialProject(): ProjectData {
-  const voiceTrack = createTrackFactory('voice', 'Voz Principal', 0, 'C', 'minor');
-  const keysTrack = createTrackFactory('instrument', 'Electric Piano', 1, 'C', 'minor');
-  keysTrack.instrumentPreset = 'electric-piano';
-  keysTrack.volume = 0.72;
-  keysTrack.fxChain = [
-    createFxInstance('studio-reverb', { mix: 22, decay: 2.0, tone: 58 }),
-    createFxInstance('dimension-b', { width: 55, mix: 32 }),
-  ];
-  keysTrack.fxPresetName = 'Warm Keys';
-
-  const drumsTrack = createTrackFactory('drums', '808 Trap Drums', 3, 'C', 'minor', true);
-  drumsTrack.volume = 0.84;
-  drumsTrack.fxChain = [createFxInstance('sub-bass-enhancer', { freq: 62, boost: 4.5, drive: 22 })];
-
-  // Cm9 -> AbMaj7 -> Fm9 -> G7 (16 beats = 4 bars)
-  const chordNotes: MidiNote[] = [];
-  const chords: { start: number; dur: number; notes: number[] }[] = [
-    { start: 0, dur: 3.85, notes: [48, 55, 58, 62, 63] }, // Cm9
-    { start: 4, dur: 3.85, notes: [44, 51, 55, 60, 63] }, // AbMaj7
-    { start: 8, dur: 3.85, notes: [41, 48, 51, 55, 56] }, // Fm9
-    { start: 12, dur: 3.85, notes: [43, 47, 53, 55, 62] }, // G7
-  ];
-  for (const ch of chords) {
-    for (const pitch of ch.notes) {
-      chordNotes.push({
-        id: uid('n'),
-        pitch,
-        startBeat: ch.start,
-        durationBeats: ch.dur,
-        velocity: 0.72,
-      });
-    }
-  }
-
-  const keysClip: Clip = {
-    id: uid('clip'),
-    trackId: keysTrack.id,
-    name: 'Progresión Cm9',
-    type: 'midi',
-    startBeat: 0,
-    durationBeats: 16,
-    offsetSec: 0,
-    loopLengthBeats: 0,
-    gainDb: 0,
-    fadeInSec: 0,
-    fadeOutSec: 0,
-    notes: chordNotes,
-  };
-
-  const drumClip: Clip = {
-    id: uid('clip'),
-    trackId: drumsTrack.id,
-    name: 'Patrón A — 808 Trap',
-    type: 'drum',
-    startBeat: 0,
-    durationBeats: 16,
-    offsetSec: 0,
-    loopLengthBeats: 4,
-    gainDb: 0,
-    fadeInSec: 0,
-    fadeOutSec: 0,
-    drumPatternId: 'A',
-  };
-
   return {
     id: uid('proj'),
-    name: 'Nuevo Beat Trap (Cm)',
+    name: 'Proyecto Sin Título',
     updatedAt: Date.now(),
-    bpm: 132,
+    bpm: 120,
     timeSignature: [4, 4],
     key: 'C',
     scale: 'minor',
-    loopEnabled: true,
+    loopEnabled: false,
     loopStartBeat: 0,
     loopEndBeat: 16,
     metronomeEnabled: false,
     metronomeVolume: 0.55,
-    countInBars: 1,
+    countInBars: 0,
     masterVolume: 0.92,
     mastering: {
       enabled: false,
@@ -240,12 +147,9 @@ function createInitialProject(): ProjectData {
       intensity: 75,
       bypassAB: false,
     },
-    tracks: [voiceTrack, keysTrack, drumsTrack],
-    clips: [keysClip, drumClip],
-    lyrics: [
-      { id: uid('lyr'), timeSec: 0, text: '[Intro] Pulsa Play para escuchar el beat base en C Menor...' },
-      { id: uid('lyr'), timeSec: 7.2, text: '[Verso 1] Escribí tu letra y marcá el tiempo exacto con cada línea.' },
-    ],
+    tracks: [],
+    clips: [],
+    lyrics: [],
   };
 }
 
@@ -401,8 +305,8 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   past: [],
   future: [],
 
-  selectedTrackId: initialProject.tracks[1].id, // Electric Piano ready to inspect/edit
-  selectedClipId: initialProject.clips[0].id,
+  selectedTrackId: null,
+  selectedClipId: null,
   selectedPadIndex: 0,
   activeDockTab: 'fx',
   dockHeight: 316,
@@ -437,25 +341,41 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   },
 
   undo: () => {
-    const { past, future, project } = get();
+    const { past, future, project, selectedTrackId, selectedClipId } = get();
     if (past.length === 0) return;
     const prev = past[past.length - 1];
+    const nextTrackId = prev.tracks.some((t) => t.id === selectedTrackId)
+      ? selectedTrackId
+      : prev.tracks[0]?.id ?? null;
+    const nextClipId = prev.clips.some((c) => c.id === selectedClipId)
+      ? selectedClipId
+      : null;
     set({
       project: prev,
       past: past.slice(0, -1),
       future: [cloneProject(project), ...future.slice(0, MAX_HISTORY - 1)],
+      selectedTrackId: nextTrackId,
+      selectedClipId: nextClipId,
     });
     get().addToast('Deshacer aplicado', 'info');
   },
 
   redo: () => {
-    const { past, future, project } = get();
+    const { past, future, project, selectedTrackId, selectedClipId } = get();
     if (future.length === 0) return;
     const next = future[0];
+    const nextTrackId = next.tracks.some((t) => t.id === selectedTrackId)
+      ? selectedTrackId
+      : next.tracks[0]?.id ?? null;
+    const nextClipId = next.clips.some((c) => c.id === selectedClipId)
+      ? selectedClipId
+      : null;
     set({
       project: next,
       past: [...past, cloneProject(project)],
       future: future.slice(1),
+      selectedTrackId: nextTrackId,
+      selectedClipId: nextClipId,
     });
     get().addToast('Rehacer aplicado', 'info');
   },
@@ -631,7 +551,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       project.tracks.length,
       project.key,
       project.scale,
-      type === 'drums'
+      false
     );
     const newClips = [...project.clips];
     let selectedClipId = get().selectedClipId;

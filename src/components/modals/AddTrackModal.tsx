@@ -41,14 +41,14 @@ const TRACK_CARDS: {
   {
     type: 'guitar',
     title: 'Guitarra',
-    subtitle: 'Incluye Guitar Amp Sim (Clean/Crunch/Metal), Cabinet IR y Noise Gate.',
+    subtitle: 'Pista limpia para grabar guitarra y sumar Guitar Amp Sim, Cabinet IR o FX.',
     color: '#F97316',
     icon: <Guitar size={26} />,
   },
   {
     type: 'bass',
     title: 'Bajo',
-    subtitle: 'Incluye Bass Amp Sim con gabinetes 8x10/4x10/1x15 y compresor FET-76.',
+    subtitle: 'Pista limpia para bajo, lista para Bass Amp Sim, compresores o sub-graves.',
     color: '#06B6D4',
     icon: <Music2 size={26} />,
   },

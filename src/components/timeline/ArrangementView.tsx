@@ -571,10 +571,62 @@ export const ArrangementView: React.FC = () => {
                 );
               })}
 
-              {/* Empty drop zone below tracks */}
-              <div className="h-14 pt-3 pl-6 flex items-start text-xs text-[#5A5A66] pointer-events-none select-none">
-                Arrastrá archivos .wav o .mp3 directamente a una pista
-              </div>
+              {project.tracks.length === 0 ? (
+                <div
+                  style={{ width: 'calc(100vw - 280px)' }}
+                  className="sticky left-0 min-h-[260px] flex flex-col items-center justify-center gap-3 px-6 py-10 text-center"
+                >
+                  <div className="space-y-1">
+                    <h2 className="text-sm font-bold text-[#F4F4F6]">Proyecto vacío</h2>
+                    <p className="text-xs text-[#8E8E9A] max-w-sm">
+                      Añadí una pista nueva o arrastrá un archivo <span className="font-mono text-[#C4C4CE]">.wav</span> / <span className="font-mono text-[#C4C4CE]">.mp3</span> acá para empezar desde cero.
+                    </p>
+                  </div>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setModal('addTrack', true);
+                    }}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F12C18] hover:bg-[#FF3E29] text-white text-xs font-bold shadow-sm transition-colors"
+                  >
+                    <Plus size={14} /> Añadir Pista
+                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        addTrack('voice');
+                      }}
+                      className="px-2.5 py-1 rounded-md bg-[#1E1E26] hover:bg-[#2A2A35] border border-[#2F2F3B] text-[11px] font-medium text-[#D8D8E2] hover:text-white transition-colors"
+                    >
+                      + Voz / Audio
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        addTrack('instrument');
+                      }}
+                      className="px-2.5 py-1 rounded-md bg-[#1E1E26] hover:bg-[#2A2A35] border border-[#2F2F3B] text-[11px] font-medium text-[#D8D8E2] hover:text-white transition-colors"
+                    >
+                      + Instrumento
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        addTrack('drums');
+                      }}
+                      className="px-2.5 py-1 rounded-md bg-[#1E1E26] hover:bg-[#2A2A35] border border-[#2F2F3B] text-[11px] font-medium text-[#D8D8E2] hover:text-white transition-colors"
+                    >
+                      + Drum Machine
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                /* Empty drop zone below tracks */
+                <div className="h-14 pt-3 pl-6 flex items-start text-xs text-[#5A5A66] pointer-events-none select-none">
+                  Arrastrá archivos .wav o .mp3 directamente a una pista
+                </div>
+              )}
             </div>
 
             {/* Playhead (direct DOM transform at 60fps) */}
