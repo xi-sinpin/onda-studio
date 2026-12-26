@@ -1,9 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, Mic, Sparkles, Upload } from 'lucide-react';
+import { ArrowLeftRight, Globe, Loader2, Mic, Sparkles, Upload } from 'lucide-react';
 import { useStudioStore } from '../../store/useStudioStore';
 import { audioEngine } from '../../audio/AudioEngine';
 import { audioBufferRegistry, decodeAudioFile } from '../../audio/AudioBufferRegistry';
 import { populateDemoSamplerKit } from '../../audio/instruments/SamplerEngine';
+import {
+  FREE_SAMPLER_PACKS,
+  loadFreePackIntoSampler,
+} from '../../audio/samples/FreeSampleCatalog';
 import type { SamplerMode } from '../../types/studio';
 import { clamp, uid } from '../../utils/music';
 import { Knob } from '../common/Knob';
@@ -13,6 +17,7 @@ export const SamplerView: React.FC = () => {
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
   const selectedPadIndex = useStudioStore((s) => s.selectedPadIndex);
   const setSelectedPadIndex = useStudioStore((s) => s.setSelectedPadIndex);
+  const setActiveDockTab = useStudioStore((s) => s.setActiveDockTab);
   const updateSamplerPad = useStudioStore((s) => s.updateSamplerPad);
   const replaceAllSamplerPads = useStudioStore((s) => s.replaceAllSamplerPads);
   const addTrack = useStudioStore((s) => s.addTrack);
@@ -20,6 +25,11 @@ export const SamplerView: React.FC = () => {
 
   const [recordingPad, setRecordingPad] = useState(false);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+  const [loadingPackId, setLoadingPackId] = useState<string | null>(null);
+  const [packProgress, setPackProgress] = useState<{ done: number; total: number }>({
+    done: 0,
+    total: 16,
+  });
   const waveCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Target selected track if it's a sampler, else find first sampler track
@@ -105,6 +115,28 @@ export const SamplerView: React.FC = () => {
     addToast('Kit demo de 16 muestras cargado en el Sampler', 'success');
   };
 
+  const handleLoadCc0Pack = async (packId: string) => {
+    const pack = FREE_SAMPLER_PACKS.find((p) => p.id === packId);
+    if (!pack || loadingPackId) return;
+    setLoadingPackId(packId);
+    setPackProgress({ done: 0, total: 16 });
+    try {
+      const pads = await loadFreePackIntoSampler(packId, (done, total) => {
+        setPackProgress({ done, total });
+      });
+      replaceAllSamplerPads(track.id, pads);
+      const loaded = pads.filter((p) => p.audioBufferId).length;
+      addToast(`Pack "${pack.name}" cargado (${loaded}/16 pads CC0)`, 'success');
+    } catch (err) {
+      addToast(
+        err instanceof Error ? err.message : 'Error descargando pack CC0',
+        'error'
+      );
+    } finally {
+      setLoadingPackId(null);
+    }
+  };
+
   const handlePadFileDrop = async (e: React.DragEvent, idx: number) => {
     e.preventDefault();
     setDragOverIdx(null);
@@ -175,17 +207,56 @@ export const SamplerView: React.FC = () => {
   };
 
   return (
-    <div className="h-full bg-[#141418] p-3 flex gap-4 overflow-hidden">
-      {/* LEFT: 4x4 Pad Grid */}
-      <div className="flex flex-col gap-2 w-[360px] shrink-0">
-        <div className="flex items-center justify-between">
+    <div className="h-full bg-[#121216] p-3 flex gap-4 overflow-hidden">
+      {/* LEFT: 4x4 MPC Pad Grid */}
+      <div className="flex flex-col gap-1.5 w-[390px] shrink-0">
+        <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-bold text-white truncate">{track.name}</span>
-          <button
-            onClick={handleLoadDemoKit}
-            className="flex items-center gap-1 px-2 py-1 rounded bg-[#24242E] hover:bg-[#10B981] hover:text-[#121214] text-[10.5px] font-semibold text-white transition-colors"
-          >
-            <Sparkles size={11} /> Cargar Kit Demo
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              onClick={() => setActiveDockTab('samples')}
+              className="flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[10px] font-bold text-emerald-300 transition-colors"
+            >
+              <Globe size={10} /> Explorar CC0
+            </button>
+            <button
+              onClick={handleLoadDemoKit}
+              className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#24242E] hover:bg-[#10B981] hover:text-[#121214] text-[10px] font-semibold text-white transition-colors"
+            >
+              <Sparkles size={10} /> Demo Synth
+            </button>
+          </div>
+        </div>
+
+        {/* CC0 Internet Packs quick strip */}
+        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+          {FREE_SAMPLER_PACKS.map((pk) => {
+            const busy = loadingPackId === pk.id;
+            return (
+              <button
+                key={pk.id}
+                onClick={() => handleLoadCc0Pack(pk.id)}
+                disabled={Boolean(loadingPackId)}
+                title={`${pk.name}: ${pk.tagline}`}
+                className="px-2 py-0.5 rounded bg-[#1A1A22] hover:bg-[#252532] border border-[#2B2B37] text-[9.5px] font-semibold text-[#D6D6E2] flex items-center gap-1 whitespace-nowrap disabled:opacity-60 transition-colors"
+              >
+                {busy ? (
+                  <>
+                    <Loader2 size={9} className="animate-spin text-[#06B6D4]" />
+                    {packProgress.done}/{packProgress.total}
+                  </>
+                ) : (
+                  <>
+                    <span
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ backgroundColor: pk.color }}
+                    />
+                    {pk.name.replace(' CC0', '')}
+                  </>
+                )}
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex-1 grid grid-cols-4 grid-rows-4 gap-1.5">
@@ -207,25 +278,28 @@ export const SamplerView: React.FC = () => {
                 onDragLeave={() => setDragOverIdx(null)}
                 onDrop={(e) => handlePadFileDrop(e, p.index)}
                 style={{
-                  borderColor: dragOverIdx === p.index ? '#FFFFFF' : isSel ? p.color : '#2F2F3A',
-                  backgroundColor: loaded ? `${p.color}30` : '#1D1D24',
+                  borderColor: dragOverIdx === p.index ? '#FFFFFF' : isSel ? p.color : loaded ? `${p.color}55` : '#2A2A35',
+                  background: loaded
+                    ? `linear-gradient(155deg, ${p.color}38 0%, #17171F 78%)`
+                    : 'linear-gradient(180deg, #1F1F28 0%, #16161D 100%)',
+                  boxShadow: isSel
+                    ? `0 0 0 1px ${p.color}90, 0 0 14px ${p.color}28, inset 0 1px 0 rgba(255,255,255,0.12)`
+                    : 'inset 0 1px 0 rgba(255,255,255,0.05)',
                 }}
-                className={`rounded-lg border p-1.5 flex flex-col justify-between text-left transition-all active:scale-95 ${
-                  isSel ? 'ring-1 ring-white/50' : ''
-                }`}
+                className="rounded-lg border p-1.5 flex flex-col justify-between text-left transition-all active:scale-95 active:brightness-125"
               >
                 <div className="flex items-center justify-between w-full">
-                  <span className="text-[9px] font-mono font-bold text-[#9A9AA6]">
-                    {String(p.index + 1).padStart(2, '0')}
+                  <span className="text-[8.5px] font-mono font-bold text-[#9A9AA6]">
+                    P{String(p.index + 1).padStart(2, '0')}
                   </span>
                   {loaded && (
                     <span
-                      style={{ backgroundColor: p.color }}
+                      style={{ backgroundColor: p.color, boxShadow: `0 0 6px ${p.color}` }}
                       className="w-1.5 h-1.5 rounded-full"
                     />
                   )}
                 </div>
-                <span className="text-[10px] font-bold text-white truncate w-full">
+                <span className="text-[9.5px] font-bold text-white truncate w-full">
                   {p.name}
                 </span>
               </button>

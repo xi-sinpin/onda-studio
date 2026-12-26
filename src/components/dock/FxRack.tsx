@@ -26,7 +26,7 @@ export const FxRack: React.FC = () => {
     );
   }
 
-  const categories = ['Voz', 'Guitarra', 'Bajo / 808', 'Teclados'] as const;
+  const categories = ['Voz', 'Batería', 'Guitarra', 'Bajo / 808', 'Teclados'] as const;
 
   return (
     <div className="h-full flex flex-col bg-[#111116]">

@@ -34,6 +34,19 @@ export const VOCAL_FRESH_STYLES: VocalFreshStyleMeta[] = [
     deessAggression: 1.15,
   },
   {
+    id: 'reggaeton-rkt',
+    name: 'Reggaeton/RKT',
+    tagline: 'Voz brillante, compresión al frente y slap corto',
+    targetRmsDb: -14.6,
+    baseHpf: 110,
+    mudSensitivity: 1.25,
+    baseRatio: 6.5,
+    presenceTarget: 78,
+    airTargetDb: 4.8,
+    spaceDefault: 26,
+    deessAggression: 1.2,
+  },
+  {
     id: 'pop-brillante',
     name: 'Pop Brillante',
     tagline: 'Brillo cristalino en agudos y espacio limpio',
@@ -71,6 +84,19 @@ export const VOCAL_FRESH_STYLES: VocalFreshStyleMeta[] = [
     airTargetDb: 3.8,
     spaceDefault: 44,
     deessAggression: 1.0,
+  },
+  {
+    id: 'calida-acustica',
+    name: 'Cálida/Acústica',
+    tagline: 'Cuerpo valvular natural, aire sedoso y sala íntima',
+    targetRmsDb: -17.2,
+    baseHpf: 78,
+    mudSensitivity: 0.85,
+    baseRatio: 3.0,
+    presenceTarget: 54,
+    airTargetDb: 3.0,
+    spaceDefault: 28,
+    deessAggression: 0.95,
   },
   {
     id: 'podcast-radio',
@@ -182,6 +208,34 @@ function buildCalibratedParams(
     clamp(meta.presenceTarget * 0.72 + airBoostDb * 4.2, 35, 95)
   );
   const spaceMacro = meta.spaceDefault;
+  const warmthMacro =
+    style === 'calida-acustica'
+      ? 54
+      : style === 'rnb-suave'
+        ? 46
+        : style === 'podcast-radio'
+          ? 38
+          : style === 'rap-seco'
+            ? 30
+            : style === 'reggaeton-rkt'
+              ? 34
+              : style === 'pop-brillante'
+                ? 24
+                : 32;
+  const widthMacro =
+    style === 'podcast-radio'
+      ? 0
+      : style === 'rap-seco'
+        ? 10
+        : style === 'pop-brillante'
+          ? 36
+          : style === 'rnb-suave'
+            ? 32
+            : style === 'reggaeton-rkt'
+              ? 28
+              : style === 'calida-acustica'
+                ? 22
+                : 26;
 
   const summaryChips = [
     `Ruido reducido -${estimatedNoiseReductionDb} dB`,
@@ -218,6 +272,8 @@ function buildCalibratedParams(
     punch: punchMacro,
     presence: presenceMacro,
     space: spaceMacro,
+    warmth: warmthMacro,
+    width: widthMacro,
     style,
     abBypass: false,
     gateThreshold,

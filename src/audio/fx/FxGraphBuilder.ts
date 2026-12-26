@@ -39,6 +39,7 @@ const MODE_INDEX_MAP = {
   robot: 2,
   'big-harmony': 3,
   'modern-rap': 4,
+  'trap-melodic': 5,
 } as const;
 
 function makeWire(
@@ -135,6 +136,22 @@ export function createAutoPitchNode(
     outputChannelCount: [2],
   });
 
+  // Gentle spectral formant tilt stage (preserves level, shapes throat/air color)
+  const formantLow = ctx.createBiquadFilter();
+  formantLow.type = 'lowshelf';
+  formantLow.frequency.value = 520;
+  const formantMid = ctx.createBiquadFilter();
+  formantMid.type = 'peaking';
+  formantMid.frequency.value = 1800;
+  formantMid.Q.value = 0.85;
+  const formantHigh = ctx.createBiquadFilter();
+  formantHigh.type = 'highshelf';
+  formantHigh.frequency.value = 3400;
+
+  node.connect(formantLow);
+  formantLow.connect(formantMid);
+  formantMid.connect(formantHigh);
+
   if (onTelemetry) {
     node.port.onmessage = (e) => {
       onTelemetry(e.data as AutoPitchTelemetry);
@@ -145,23 +162,39 @@ export function createAutoPitchNode(
     const t = ctx.currentTime;
     const key = settings.syncProjectKey ? pKey : settings.key;
     const scale = settings.syncProjectKey ? pScale : settings.scale;
+    const humanize = clamp(settings.humanize ?? 20, 0, 100);
+    const mix = clamp(settings.mix ?? 100, 0, 100);
+    const formant = settings.enabled ? clamp(settings.formant ?? 0, -12, 12) : 0;
+
     setKParam(node, 'enabled', settings.enabled ? 1 : 0, t);
     setKParam(node, 'amount', clamp(settings.amount, 0, 100), t);
     setKParam(node, 'speed', clamp(settings.speed, 0, 100), t);
     setKParam(node, 'mode', MODE_INDEX_MAP[settings.mode] ?? 0, t);
     setKParam(node, 'key', Math.max(0, noteNameToIndex(key)), t);
     setKParam(node, 'scale', scaleTypeToIndex(scale), t);
+    setKParam(node, 'humanize', humanize, t);
+    setKParam(node, 'mix', mix, t);
+
+    // Positive formant = brighter/smaller vocal tract; negative = deeper/chestier
+    const tiltNorm = (formant / 12) * (mix / 100);
+    formantLow.gain.setTargetAtTime(-tiltNorm * 4.5, t, 0.02);
+    formantMid.frequency.setTargetAtTime(1800 * Math.pow(2, tiltNorm * 0.45), t, 0.02);
+    formantMid.gain.setTargetAtTime(Math.abs(tiltNorm) * 2.2, t, 0.02);
+    formantHigh.gain.setTargetAtTime(tiltNorm * 5.0, t, 0.02);
   };
 
   update(initial, projectKey, projectScale);
 
   return {
     input: node,
-    output: node,
+    output: formantHigh,
     update,
     dispose: () => {
       node.port.onmessage = null;
       node.disconnect();
+      formantLow.disconnect();
+      formantMid.disconnect();
+      formantHigh.disconnect();
     },
   };
 }
@@ -1225,6 +1258,546 @@ export function createFxPluginNode(
             },
             dispose: () => {
               [lp, shelf, sat, subGain, dry].forEach((n) => n.disconnect());
+            },
+          };
+        },
+        params,
+        enabled,
+        bpm
+      );
+
+    case 'ott-multiband':
+      return makeWire(
+        ctx,
+        id,
+        type,
+        (wetIn, wetOut) => {
+          // 3-band Linkwitz-like crossover at 220 Hz and 3200 Hz
+          const dry = ctx.createGain();
+          const wet = ctx.createGain();
+
+          const lowLp = ctx.createBiquadFilter();
+          lowLp.type = 'lowpass';
+          lowLp.frequency.value = 220;
+          lowLp.Q.value = 0.707;
+
+          const lowComp = ctx.createDynamicsCompressor();
+          lowComp.threshold.value = -26;
+          lowComp.knee.value = 12;
+          lowComp.ratio.value = 6;
+          lowComp.attack.value = 0.012;
+          lowComp.release.value = 0.14;
+          const lowGain = ctx.createGain();
+
+          const midHp = ctx.createBiquadFilter();
+          midHp.type = 'highpass';
+          midHp.frequency.value = 220;
+          midHp.Q.value = 0.707;
+          const midLp = ctx.createBiquadFilter();
+          midLp.type = 'lowpass';
+          midLp.frequency.value = 3200;
+          midLp.Q.value = 0.707;
+
+          const midComp = ctx.createDynamicsCompressor();
+          midComp.threshold.value = -28;
+          midComp.knee.value = 10;
+          midComp.ratio.value = 7;
+          midComp.attack.value = 0.006;
+          midComp.release.value = 0.11;
+          const midGain = ctx.createGain();
+
+          const highHp = ctx.createBiquadFilter();
+          highHp.type = 'highpass';
+          highHp.frequency.value = 3200;
+          highHp.Q.value = 0.707;
+
+          const highComp = ctx.createDynamicsCompressor();
+          highComp.threshold.value = -30;
+          highComp.knee.value = 8;
+          highComp.ratio.value = 8;
+          highComp.attack.value = 0.003;
+          highComp.release.value = 0.085;
+          const highGain = ctx.createGain();
+
+          const outTrim = ctx.createGain();
+
+          wetIn.connect(dry);
+          dry.connect(outTrim);
+
+          wetIn.connect(lowLp);
+          lowLp.connect(lowComp);
+          lowComp.connect(lowGain);
+          lowGain.connect(wet);
+
+          wetIn.connect(midHp);
+          midHp.connect(midLp);
+          midLp.connect(midComp);
+          midComp.connect(midGain);
+          midGain.connect(wet);
+
+          wetIn.connect(highHp);
+          highHp.connect(highComp);
+          highComp.connect(highGain);
+          highGain.connect(wet);
+
+          wet.connect(outTrim);
+          outTrim.connect(wetOut);
+
+          return {
+            update: (p) => {
+              const t = ctx.currentTime;
+              const depth = clamp(getNum(p, 'depth', 52) / 100, 0, 1);
+              const lDb = getNum(p, 'lowGain', 2);
+              const mDb = getNum(p, 'midGain', 1.5);
+              const hDb = getNum(p, 'highGain', 3);
+              const oDb = getNum(p, 'output', 0);
+
+              dry.gain.setTargetAtTime(1 - depth, t, 0.015);
+              wet.gain.setTargetAtTime(depth * 1.45, t, 0.015);
+              lowGain.gain.setTargetAtTime(dbToGain(lDb + 4.0 * depth), t, 0.015);
+              midGain.gain.setTargetAtTime(dbToGain(mDb + 4.5 * depth), t, 0.015);
+              highGain.gain.setTargetAtTime(dbToGain(hDb + 5.5 * depth), t, 0.015);
+              outTrim.gain.setTargetAtTime(dbToGain(oDb), t, 0.015);
+            },
+            dispose: () => {
+              [
+                dry, wet, lowLp, lowComp, lowGain,
+                midHp, midLp, midComp, midGain,
+                highHp, highComp, highGain, outTrim,
+              ].forEach((n) => n.disconnect());
+            },
+          };
+        },
+        params,
+        enabled,
+        bpm
+      );
+
+    case 'transient-shaper':
+      return makeWire(
+        ctx,
+        id,
+        type,
+        (wetIn, wetOut) => {
+          const ts = new AudioWorkletNode(ctx, 'transient-shaper-processor', {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            outputChannelCount: [2],
+          });
+          wetIn.connect(ts);
+          ts.connect(wetOut);
+          return {
+            update: (p) => {
+              const t = ctx.currentTime;
+              setKParam(ts, 'attack', clamp(getNum(p, 'attack', 32) / 100, -1, 1), t);
+              setKParam(ts, 'sustain', clamp(getNum(p, 'sustain', 0) / 100, -1, 1), t);
+              setKParam(ts, 'gain', clamp(getNum(p, 'gain', 0), -12, 12), t);
+            },
+            dispose: () => ts.disconnect(),
+          };
+        },
+        params,
+        enabled,
+        bpm
+      );
+
+    case 'telephone-fx':
+      return makeWire(
+        ctx,
+        id,
+        type,
+        (wetIn, wetOut) => {
+          const dry = ctx.createGain();
+          const wet = ctx.createGain();
+          const hp1 = ctx.createBiquadFilter();
+          hp1.type = 'highpass';
+          hp1.Q.value = 0.85;
+          const hp2 = ctx.createBiquadFilter();
+          hp2.type = 'highpass';
+          hp2.Q.value = 0.7;
+          const lp1 = ctx.createBiquadFilter();
+          lp1.type = 'lowpass';
+          lp1.Q.value = 1.0;
+          const lp2 = ctx.createBiquadFilter();
+          lp2.type = 'lowpass';
+          lp2.Q.value = 0.7;
+          const sat = new AudioWorkletNode(ctx, 'saturator-processor', {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            outputChannelCount: [2],
+          });
+          setKParam(sat, 'mode', 1, ctx.currentTime);
+          setKParam(sat, 'tone', 0.52, ctx.currentTime);
+          setKParam(sat, 'mix', 0.9, ctx.currentTime);
+          const comp = ctx.createDynamicsCompressor();
+          comp.threshold.value = -24;
+          comp.ratio.value = 8;
+          comp.attack.value = 0.004;
+          comp.release.value = 0.09;
+          const makeup = ctx.createGain();
+          makeup.gain.value = 1.8;
+
+          wetIn.connect(dry);
+          dry.connect(wetOut);
+
+          wetIn.connect(hp1);
+          hp1.connect(hp2);
+          hp2.connect(lp1);
+          lp1.connect(lp2);
+          lp2.connect(sat);
+          sat.connect(comp);
+          comp.connect(makeup);
+          makeup.connect(wet);
+          wet.connect(wetOut);
+
+          return {
+            update: (p) => {
+              const t = ctx.currentTime;
+              const lowCut = clamp(getNum(p, 'lowCut', 520), 250, 1400);
+              const highCut = clamp(getNum(p, 'highCut', 3100), 1200, 6000);
+              const grit = clamp(getNum(p, 'grit', 38) / 100, 0, 1);
+              const mix = clamp(getNum(p, 'mix', 100) / 100, 0, 1);
+              hp1.frequency.setTargetAtTime(lowCut, t, 0.015);
+              hp2.frequency.setTargetAtTime(lowCut, t, 0.015);
+              lp1.frequency.setTargetAtTime(highCut, t, 0.015);
+              lp2.frequency.setTargetAtTime(highCut, t, 0.015);
+              setKParam(sat, 'drive', 0.1 + grit * 0.72, t);
+              dry.gain.setTargetAtTime(1 - mix, t, 0.015);
+              wet.gain.setTargetAtTime(mix, t, 0.015);
+            },
+            dispose: () => {
+              [dry, wet, hp1, hp2, lp1, lp2, sat, comp, makeup].forEach((n) => n.disconnect());
+            },
+          };
+        },
+        params,
+        enabled,
+        bpm
+      );
+
+    case 'shimmer-reverb':
+      return makeWire(
+        ctx,
+        id,
+        type,
+        (wetIn, wetOut) => {
+          const dry = ctx.createGain();
+          const wet = ctx.createGain();
+          const convolver = ctx.createConvolver();
+          const shimmerPs = new AudioWorkletNode(ctx, 'pitch-shifter-processor', {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            outputChannelCount: [2],
+          });
+          setKParam(shimmerPs, 'semitones', 12, ctx.currentTime);
+          setKParam(shimmerPs, 'cents', 5, ctx.currentTime);
+          setKParam(shimmerPs, 'mix', 1, ctx.currentTime);
+
+          const shimmerSend = ctx.createGain();
+          const shimmerLp = ctx.createBiquadFilter();
+          shimmerLp.type = 'lowpass';
+          shimmerLp.frequency.value = 7200;
+          const shimmerHp = ctx.createBiquadFilter();
+          shimmerHp.type = 'highpass';
+          shimmerHp.frequency.value = 420;
+          const shimmerGain = ctx.createGain();
+
+          const tone = ctx.createBiquadFilter();
+          tone.type = 'lowpass';
+
+          wetIn.connect(dry);
+          dry.connect(wetOut);
+
+          // Direct reverb path
+          wetIn.connect(convolver);
+          // Parallel +12st shimmer path fed into reverb for lush angel tail
+          wetIn.connect(shimmerSend);
+          shimmerSend.connect(shimmerPs);
+          shimmerPs.connect(shimmerHp);
+          shimmerHp.connect(shimmerLp);
+          shimmerLp.connect(shimmerGain);
+          shimmerGain.connect(convolver);
+
+          convolver.connect(tone);
+          tone.connect(wet);
+          wet.connect(wetOut);
+
+          let lastKey = '';
+
+          return {
+            update: (p) => {
+              const t = ctx.currentTime;
+              const mix = clamp(getNum(p, 'mix', 38) / 100, 0, 1);
+              const decay = clamp(getNum(p, 'decay', 3.4), 0.8, 6.0);
+              const shimmer = clamp(getNum(p, 'shimmer', 58) / 100, 0, 1);
+              const brightness = clamp(getNum(p, 'tone', 64) / 100, 0, 1);
+
+              dry.gain.setTargetAtTime(Math.cos(mix * Math.PI * 0.5), t, 0.015);
+              wet.gain.setTargetAtTime(Math.sin(mix * Math.PI * 0.5) * 1.2, t, 0.015);
+              shimmerSend.gain.setTargetAtTime(shimmer * 0.68, t, 0.02);
+              shimmerGain.gain.setTargetAtTime(0.45 + shimmer * 0.4, t, 0.02);
+              tone.frequency.setTargetAtTime(1600 + brightness * 14000, t, 0.02);
+
+              const qDecay = Math.round(decay * 10) / 10;
+              const qDamp = Math.round((1 - brightness) * 10) / 10;
+              const irKey = `${qDecay}:${qDamp}`;
+              if (irKey !== lastKey) {
+                lastKey = irKey;
+                convolver.buffer = getReverbIR(ctx, 'space', qDecay, qDamp);
+              }
+            },
+            dispose: () => {
+              [dry, wet, convolver, shimmerPs, shimmerSend, shimmerLp, shimmerHp, shimmerGain, tone].forEach((n) =>
+                n.disconnect()
+              );
+            },
+          };
+        },
+        params,
+        enabled,
+        bpm
+      );
+
+    case 'vinyl-lofi':
+      return makeWire(
+        ctx,
+        id,
+        type,
+        (wetIn, wetOut) => {
+          const delay = ctx.createDelay(0.08);
+          delay.delayTime.value = 0.01;
+          const wowLfo = ctx.createOscillator();
+          wowLfo.type = 'sine';
+          wowLfo.frequency.value = 0.72;
+          const wowGain = ctx.createGain();
+          wowLfo.connect(wowGain);
+          wowGain.connect(delay.delayTime);
+          wowLfo.start();
+
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          const sat = new AudioWorkletNode(ctx, 'saturator-processor', {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            outputChannelCount: [2],
+          });
+          setKParam(sat, 'mode', 0, ctx.currentTime);
+          setKParam(sat, 'tone', 0.46, ctx.currentTime);
+          setKParam(sat, 'mix', 0.55, ctx.currentTime);
+
+          // Procedural stereo vinyl crackle & hiss loop (works in both real-time & OfflineAudioContext)
+          const crackleLen = Math.floor(ctx.sampleRate * 3.0);
+          const crackleBuf = ctx.createBuffer(2, crackleLen, ctx.sampleRate);
+          let seed = 421987;
+          const rand = () => {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            return (seed / 0xffffffff) * 2 - 1;
+          };
+          for (let ch = 0; ch < 2; ch++) {
+            const d = crackleBuf.getChannelData(ch);
+            let hissLp = 0;
+            for (let i = 0; i < crackleLen; i++) {
+              const r = rand();
+              hissLp = hissLp * 0.85 + r * 0.15;
+              let s = hissLp * 0.025;
+              if (Math.abs(r) > 0.9965) {
+                s += r * (0.28 + Math.abs(rand()) * 0.52);
+              }
+              d[i] = s;
+            }
+          }
+          const crackleSrc = ctx.createBufferSource();
+          crackleSrc.buffer = crackleBuf;
+          crackleSrc.loop = true;
+          const crackleGain = ctx.createGain();
+          crackleSrc.connect(crackleGain);
+          crackleGain.connect(wetOut);
+          crackleSrc.start(ctx.currentTime);
+
+          wetIn.connect(delay);
+          delay.connect(lp);
+          lp.connect(sat);
+          sat.connect(wetOut);
+
+          return {
+            update: (p) => {
+              const t = ctx.currentTime;
+              const age = clamp(getNum(p, 'age', 50) / 100, 0, 1);
+              const wow = clamp(getNum(p, 'wow', 35) / 100, 0, 1);
+              const crackle = clamp(getNum(p, 'crackle', 28) / 100, 0, 1);
+              const drive = clamp(getNum(p, 'drive', 22) / 100, 0, 1);
+              lp.frequency.setTargetAtTime(16000 - age * 12400, t, 0.02);
+              wowGain.gain.setTargetAtTime(wow * 0.0038, t, 0.02);
+              setKParam(sat, 'drive', 0.08 + drive * 0.65, t);
+              crackleGain.gain.setTargetAtTime(crackle * 0.18, t, 0.02);
+            },
+            dispose: () => {
+              try {
+                wowLfo.stop();
+                crackleSrc.stop();
+              } catch {
+                // ignore
+              }
+              [wowLfo, wowGain, delay, lp, sat, crackleSrc, crackleGain].forEach((n) => n.disconnect());
+            },
+          };
+        },
+        params,
+        enabled,
+        bpm
+      );
+
+    case 'auto-pan':
+      return makeWire(
+        ctx,
+        id,
+        type,
+        (wetIn, wetOut) => {
+          const panner = ctx.createStereoPanner();
+          const lfo = ctx.createOscillator();
+          const lfoGain = ctx.createGain();
+          lfo.connect(lfoGain);
+          lfoGain.connect(panner.pan);
+          lfo.start();
+          wetIn.connect(panner);
+          panner.connect(wetOut);
+
+          return {
+            update: (p, currentBpm) => {
+              const t = ctx.currentTime;
+              const sub = getStr(p, 'subdivision', '1/4');
+              const freeMs = getNum(p, 'freeMs', 500);
+              const sec = Math.max(0.05, delaySubdivisionToSec(sub, freeMs, currentBpm));
+              const rateHz = clamp(1 / sec, 0.15, 16);
+              const depth = clamp(getNum(p, 'depth', 75) / 100, 0, 1);
+              const shape = getStr(p, 'shape', 'sine');
+              lfo.type = shape === 'triangle' ? 'triangle' : shape === 'square' ? 'square' : 'sine';
+              lfo.frequency.setTargetAtTime(rateHz, t, 0.02);
+              lfoGain.gain.setTargetAtTime(depth, t, 0.02);
+            },
+            dispose: () => {
+              lfo.stop();
+              [lfo, lfoGain, panner].forEach((n) => n.disconnect());
+            },
+          };
+        },
+        params,
+        enabled,
+        bpm
+      );
+
+    case 'tape-warmth':
+      return makeWire(
+        ctx,
+        id,
+        type,
+        (wetIn, wetOut) => {
+          const bump = ctx.createBiquadFilter();
+          bump.type = 'lowshelf';
+          bump.frequency.value = 120;
+          const sat = new AudioWorkletNode(ctx, 'saturator-processor', {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            outputChannelCount: [2],
+          });
+          setKParam(sat, 'mode', 0, ctx.currentTime);
+          setKParam(sat, 'tone', 0.62, ctx.currentTime);
+          const hfRoll = ctx.createBiquadFilter();
+          hfRoll.type = 'lowpass';
+          const outTrim = ctx.createGain();
+
+          wetIn.connect(bump);
+          bump.connect(sat);
+          sat.connect(hfRoll);
+          hfRoll.connect(outTrim);
+          outTrim.connect(wetOut);
+
+          return {
+            update: (p) => {
+              const t = ctx.currentTime;
+              const drive = clamp(getNum(p, 'drive', 38) / 100, 0, 1);
+              const warmth = clamp(getNum(p, 'warmth', 48) / 100, 0, 1);
+              const mix = clamp(getNum(p, 'mix', 85) / 100, 0, 1);
+              const outputDb = clamp(getNum(p, 'output', 0), -12, 12);
+              bump.gain.setTargetAtTime(warmth * 3.8, t, 0.02);
+              setKParam(sat, 'drive', drive * 0.85, t);
+              setKParam(sat, 'mix', mix, t);
+              hfRoll.frequency.setTargetAtTime(19500 - warmth * 9200, t, 0.02);
+              outTrim.gain.setTargetAtTime(dbToGain(outputDb), t, 0.02);
+            },
+            dispose: () => {
+              [bump, sat, hfRoll, outTrim].forEach((n) => n.disconnect());
+            },
+          };
+        },
+        params,
+        enabled,
+        bpm
+      );
+
+    case 'vocal-doubler':
+      return makeWire(
+        ctx,
+        id,
+        type,
+        (wetIn, wetOut) => {
+          const dry = ctx.createGain();
+          const wet = ctx.createGain();
+          const hp = ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.value = 220;
+
+          const dL = ctx.createDelay(0.08);
+          const dR = ctx.createDelay(0.08);
+          dL.delayTime.value = 0.013;
+          dR.delayTime.value = 0.023;
+
+          const lfoL = ctx.createOscillator();
+          const lfoR = ctx.createOscillator();
+          lfoL.frequency.value = 0.78;
+          lfoR.frequency.value = 0.96;
+          const mL = ctx.createGain();
+          const mR = ctx.createGain();
+          lfoL.connect(mL);
+          lfoR.connect(mR);
+          mL.connect(dL.delayTime);
+          mR.connect(dR.delayTime);
+          lfoL.start();
+          lfoR.start();
+
+          const invR = ctx.createGain();
+          invR.gain.value = -0.95;
+          const merger = ctx.createChannelMerger(2);
+
+          wetIn.connect(dry);
+          dry.connect(wetOut);
+
+          wetIn.connect(hp);
+          hp.connect(dL);
+          hp.connect(dR);
+          dL.connect(merger, 0, 0);
+          dR.connect(invR);
+          invR.connect(merger, 0, 1);
+          merger.connect(wet);
+          wet.connect(wetOut);
+
+          return {
+            update: (p) => {
+              const t = ctx.currentTime;
+              const width = clamp(getNum(p, 'width', 68) / 100, 0, 1);
+              const detune = clamp(getNum(p, 'detune', 32) / 100, 0, 1);
+              const mix = clamp(getNum(p, 'mix', 42) / 100, 0, 1);
+              dL.delayTime.setTargetAtTime(0.008 + width * 0.011, t, 0.02);
+              dR.delayTime.setTargetAtTime(0.014 + width * 0.015, t, 0.02);
+              mL.gain.setTargetAtTime(detune * 0.0024, t, 0.02);
+              mR.gain.setTargetAtTime(detune * 0.0028, t, 0.02);
+              dry.gain.setTargetAtTime(1 - mix * 0.18, t, 0.015);
+              wet.gain.setTargetAtTime(mix * (0.45 + width * 0.48), t, 0.015);
+            },
+            dispose: () => {
+              lfoL.stop();
+              lfoR.stop();
+              [dry, wet, hp, dL, dR, lfoL, lfoR, mL, mR, invR, merger].forEach((n) => n.disconnect());
             },
           };
         },

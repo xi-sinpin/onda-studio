@@ -16,7 +16,13 @@ export type NoteName =
 
 export type ScaleType = 'chromatic' | 'major' | 'minor';
 
-export type AutoPitchMode = 'classic' | 'duet' | 'robot' | 'big-harmony' | 'modern-rap';
+export type AutoPitchMode =
+  | 'classic'
+  | 'duet'
+  | 'robot'
+  | 'big-harmony'
+  | 'modern-rap'
+  | 'trap-melodic';
 
 export interface AutoPitchSettings {
   enabled: boolean;
@@ -26,6 +32,9 @@ export interface AutoPitchSettings {
   syncProjectKey: boolean;
   key: NoteName;
   scale: ScaleType;
+  humanize?: number; // 0..100 (default 20)
+  mix?: number; // 0..100 (default 100)
+  formant?: number; // -12..12 (default 0)
 }
 
 export type FxCategory =
@@ -44,16 +53,20 @@ export type FxPluginType =
   | 'ba-2a'
   | 'limiter'
   | 'deesser'
+  | 'ott-multiband'
+  | 'transient-shaper'
   // EQ y Filtros
   | 'eq3-m'
   | 'graphic-eq-7'
   | 'hp-lp-filter'
   | 'autofilter'
+  | 'telephone-fx'
   // Reverb
   | 'studio-reverb'
   | 'space-maker'
   | 'spring-reverb'
   | 'ambience'
+  | 'shimmer-reverb'
   // Delay
   | 'filter-echo'
   | 'ping-pong-delay'
@@ -66,18 +79,22 @@ export type FxPluginType =
   | 'tremolo'
   | 'vibrato'
   | 'rotary'
+  | 'vinyl-lofi'
+  | 'auto-pan'
   // Distorsión y Amps
   | 'fuzz'
   | 'overdrive'
   | 'bitcrusher'
   | 'guitar-amp'
   | 'bass-amp'
+  | 'tape-warmth'
   // Tono y Espacialidad
   | 'vocal-fresh-v3'
   | 'exciter'
   | 'dimension-b'
   | 'pitch-shifter'
-  | 'sub-bass-enhancer';
+  | 'sub-bass-enhancer'
+  | 'vocal-doubler';
 
 export interface FxParamValueMap {
   [key: string]: number | string | boolean;
@@ -166,10 +183,31 @@ export interface DrumSoundConfig {
   solo: boolean;
 }
 
-export type DrumKitId = '808-trap' | 'boom-bap' | 'lo-fi' | 'acoustic-rock';
+export type DrumKitId =
+  | '808-trap'
+  | 'drill-uk'
+  | 'reggaeton'
+  | 'rkt-turreo'
+  | 'boom-bap'
+  | 'house-909'
+  | 'lo-fi'
+  | 'acoustic-rock';
+
+export type KickStyleId =
+  | 'spinz-808'
+  | 'punchy-trap'
+  | 'drill-clip'
+  | 'dembow-tight'
+  | 'rkt-seco'
+  | 'sub-deep'
+  | 'boom-bap-mpc'
+  | 'club-909'
+  | 'phonk-dist'
+  | 'acoustic-studio';
 
 export interface DrumMachineState {
   kit: DrumKitId;
+  kickStyle?: KickStyleId;
   activePattern: DrumPatternId;
   sounds: DrumSoundConfig[];
   patterns: Record<DrumPatternId, Record<string, boolean[]>>;
@@ -194,9 +232,13 @@ export interface SamplerPad {
 export type InstrumentPresetId =
   | 'grand-piano'
   | 'electric-piano'
+  | 'lofi-piano'
+  | 'dark-bell'
   | '808-sub-bass'
+  | 'reese-bass'
   | 'trap-pluck'
   | 'analog-synth-lead'
+  | 'brass-urbano'
   | 'pad-atmosferico'
   | 'acoustic-guitar'
   | 'strings';
@@ -272,14 +314,18 @@ export type DockTab =
   | 'vocal-fresh'
   | 'autopitch'
   | 'sampler'
+  | 'samples'
+  | 'mixer'
   | 'lyrics'
   | 'tuner';
 
 export type VocalFreshStyle =
   | 'trap-urbano'
+  | 'reggaeton-rkt'
   | 'pop-brillante'
   | 'rap-seco'
   | 'rnb-suave'
+  | 'calida-acustica'
   | 'podcast-radio';
 
 export interface VocalFreshAnalysisReport {

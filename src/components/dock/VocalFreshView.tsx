@@ -48,7 +48,7 @@ export const VocalFreshView: React.FC = () => {
   const [progress, setProgress] = useState(0);
   const [statusLabel, setStatusLabel] = useState('');
   const [spectrumBars, setSpectrumBars] = useState<number[]>(() =>
-    new Array(24).fill(0.08)
+    new Array(28).fill(0.05)
   );
   const [grDb, setGrDb] = useState(0);
   const dialStartRef = useRef<{ y: number; val: number } | null>(null);
@@ -78,20 +78,32 @@ export const VocalFreshView: React.FC = () => {
     return () => window.clearInterval(id);
   }, [vfInstance]);
 
-  // Animated scanner bars while analyzing an audio clip
+  // Real-time FFT spectrum bars (falls back to scanner animation while offline-analyzing a clip)
   useEffect(() => {
-    if (!analyzing) return;
-    if (statusLabel.includes('Micrófono') || statusLabel.includes('micrófono')) return;
+    if (analyzing) {
+      if (statusLabel.includes('Micrófono') || statusLabel.includes('micrófono')) return;
+      const id = window.setInterval(() => {
+        setSpectrumBars((prev) =>
+          prev.map((_, i) => {
+            const wave = Math.sin(performance.now() * 0.012 + i * 0.42) * 0.35 + 0.5;
+            return clamp(wave * (0.45 + Math.random() * 0.55), 0.1, 1);
+          })
+        );
+      }, 70);
+      return () => window.clearInterval(id);
+    }
+    if (!track) return;
+    let wasSilent = false;
     const id = window.setInterval(() => {
-      setSpectrumBars((prev) =>
-        prev.map((_, i) => {
-          const wave = Math.sin(performance.now() * 0.012 + i * 0.45) * 0.35 + 0.5;
-          return clamp(wave * (0.45 + Math.random() * 0.55), 0.1, 1);
-        })
-      );
-    }, 70);
+      const live = audioEngine.getTrackSpectrum(track.id, 28);
+      const next = live.map((v) => Math.max(0.05, Math.pow(v, 0.8)));
+      const isSilent = next.every((v) => v <= 0.055);
+      if (isSilent && wasSilent) return;
+      wasSilent = isSilent;
+      setSpectrumBars(next);
+    }, 60);
     return () => window.clearInterval(id);
-  }, [analyzing, statusLabel]);
+  }, [analyzing, statusLabel, track]);
 
   if (!track) {
     return (
@@ -114,6 +126,8 @@ export const VocalFreshView: React.FC = () => {
   const punch = Number(params.punch ?? 55);
   const presence = Number(params.presence ?? 58);
   const space = Number(params.space ?? 28);
+  const warmth = Number(params.warmth ?? 32);
+  const width = Number(params.width ?? 24);
   const style = (String(params.style ?? 'trap-urbano') as VocalFreshStyle) || 'trap-urbano';
   const abBypass = Boolean(params.abBypass ?? false);
   const abCompGainDb = Number(params.abCompGainDb ?? 3.5);
@@ -174,7 +188,7 @@ export const VocalFreshView: React.FC = () => {
         } finally {
           setTimeout(() => {
             setAnalyzing(false);
-            setSpectrumBars(new Array(24).fill(0.14));
+            setSpectrumBars(new Array(28).fill(0.06));
           }, 300);
         }
         return;
@@ -233,17 +247,20 @@ export const VocalFreshView: React.FC = () => {
       addToast(`Curva "${VOCAL_FRESH_STYLES.find((s) => s.id === nextStyle)?.name}" aplicada`, 'info');
     } else {
       updateFxParam(track.id, fx.id, 'style', nextStyle);
-      const presetSpace =
-        nextStyle === 'rap-seco'
-          ? 12
-          : nextStyle === 'podcast-radio'
-            ? 0
-            : nextStyle === 'rnb-suave'
-              ? 44
-              : nextStyle === 'pop-brillante'
-                ? 38
-                : 32;
-      updateFxParam(track.id, fx.id, 'space', presetSpace);
+      const meta = VOCAL_FRESH_STYLES.find((st) => st.id === nextStyle);
+      updateFxParam(track.id, fx.id, 'space', meta?.spaceDefault ?? 28);
+      updateFxParam(
+        track.id,
+        fx.id,
+        'warmth',
+        nextStyle === 'calida-acustica' ? 54 : nextStyle === 'rnb-suave' ? 46 : nextStyle === 'reggaeton-rkt' ? 34 : 32
+      );
+      updateFxParam(
+        track.id,
+        fx.id,
+        'width',
+        nextStyle === 'podcast-radio' ? 0 : nextStyle === 'rap-seco' ? 10 : nextStyle === 'pop-brillante' ? 36 : 26
+      );
     }
   };
 
@@ -377,7 +394,15 @@ export const VocalFreshView: React.FC = () => {
               className="flex-1 rounded-t-[1px] transition-all duration-75"
               style={{
                 height: `${Math.round(b * 100)}%`,
-                backgroundColor: analyzing ? (i > 15 ? '#F12C18' : '#06B6D4') : '#2C3A42',
+                backgroundColor: analyzing
+                  ? i > 18
+                    ? '#F12C18'
+                    : '#06B6D4'
+                  : b > 0.08
+                    ? i > 19
+                      ? '#F59E0B'
+                      : '#06B6D4'
+                    : '#26333B',
               }}
             />
           ))}
@@ -496,9 +521,9 @@ export const VocalFreshView: React.FC = () => {
         </div>
       </div>
 
-      {/* RIGHT COLUMN: 4 Fine-Tune Knobs + Visual Auto-Mix Summary */}
-      <div className="flex-1 min-w-[340px] flex flex-col justify-between gap-2 bg-[#1A1A21] border border-[#2C2C38] rounded-xl p-3">
-        <div className="grid grid-cols-4 gap-2 items-center pt-1">
+      {/* RIGHT COLUMN: 6 Fine-Tune Knobs + Visual Auto-Mix Summary */}
+      <div className="flex-1 min-w-[440px] flex flex-col justify-between gap-2 bg-[#1A1A21] border border-[#2C2C38] rounded-xl p-3">
+        <div className="grid grid-cols-6 gap-1.5 items-center pt-0.5">
           <div className="flex flex-col items-center">
             <Knob
               label="Clean"
@@ -508,11 +533,11 @@ export const VocalFreshView: React.FC = () => {
               step={1}
               defaultValue={55}
               unit="%"
-              size={50}
+              size={42}
               color="#10B981"
               onChange={(val) => handleMacroParam('clean', val)}
             />
-            <span className="text-[9px] text-[#7A7A86] mt-0.5">Gate + Graves</span>
+            <span className="text-[8.5px] text-[#7A7A86] mt-0.5 whitespace-nowrap">Gate + Low</span>
           </div>
           <div className="flex flex-col items-center">
             <Knob
@@ -523,26 +548,56 @@ export const VocalFreshView: React.FC = () => {
               step={1}
               defaultValue={55}
               unit="%"
-              size={50}
+              size={42}
               color="#F59E0B"
               onChange={(val) => handleMacroParam('punch', val)}
             />
-            <span className="text-[9px] text-[#7A7A86] mt-0.5">Compresión</span>
+            <span className="text-[8.5px] text-[#7A7A86] mt-0.5 whitespace-nowrap">Compresión</span>
           </div>
           <div className="flex flex-col items-center">
             <Knob
-              label="Presence / Air"
+              label="Warmth"
+              value={warmth}
+              min={0}
+              max={100}
+              step={1}
+              defaultValue={32}
+              unit="%"
+              size={42}
+              color="#FB923C"
+              onChange={(val) => handleMacroParam('warmth', val)}
+            />
+            <span className="text-[8.5px] text-[#7A7A86] mt-0.5 whitespace-nowrap">Válvula</span>
+          </div>
+          <div className="flex flex-col items-center">
+            <Knob
+              label="Air"
               value={presence}
               min={0}
               max={100}
               step={1}
               defaultValue={58}
               unit="%"
-              size={50}
+              size={42}
               color="#06B6D4"
               onChange={(val) => handleMacroParam('presence', val)}
             />
-            <span className="text-[9px] text-[#7A7A86] mt-0.5">Brillo + Aire</span>
+            <span className="text-[8.5px] text-[#7A7A86] mt-0.5 whitespace-nowrap">Brillo</span>
+          </div>
+          <div className="flex flex-col items-center">
+            <Knob
+              label="Width"
+              value={width}
+              min={0}
+              max={100}
+              step={1}
+              defaultValue={24}
+              unit="%"
+              size={42}
+              color="#A855F7"
+              onChange={(val) => handleMacroParam('width', val)}
+            />
+            <span className="text-[8.5px] text-[#7A7A86] mt-0.5 whitespace-nowrap">&gt;320 Hz</span>
           </div>
           <div className="flex flex-col items-center">
             <Knob
@@ -553,11 +608,11 @@ export const VocalFreshView: React.FC = () => {
               step={1}
               defaultValue={28}
               unit="%"
-              size={50}
+              size={42}
               color="#EC4899"
               onChange={(val) => handleMacroParam('space', val)}
             />
-            <span className="text-[9px] text-[#7A7A86] mt-0.5">Reverb + Delay</span>
+            <span className="text-[8.5px] text-[#7A7A86] mt-0.5 whitespace-nowrap">Pre-Delay</span>
           </div>
         </div>
 

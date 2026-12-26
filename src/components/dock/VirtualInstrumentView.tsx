@@ -1,8 +1,14 @@
-import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, Loader2, Sparkles } from 'lucide-react';
 import type { Track } from '../../types/studio';
 import { useStudioStore } from '../../store/useStudioStore';
-import { INSTRUMENT_PRESETS } from '../../audio/instruments/SynthEngine';
+import {
+  INSTRUMENT_PRESETS,
+  getGrandPianoStatus,
+  preloadGrandPiano,
+  subscribeGrandPianoStatus,
+  type GrandPianoStatus,
+} from '../../audio/instruments/SynthEngine';
 import { audioEngine } from '../../audio/AudioEngine';
 import { midiToNoteName } from '../../utils/music';
 import { Knob } from '../common/Knob';
@@ -19,10 +25,25 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
   const setInstrumentPreset = useStudioStore((s) => s.setInstrumentPreset);
   const updateSynthParams = useStudioStore((s) => s.updateSynthParams);
   const [baseOctave, setBaseOctave] = useState(4); // C4 = 60
+  const [velocity, setVelocity] = useState(0.86);
   const [activeNotes, setActiveNotes] = useState<Set<number>>(new Set());
+  const [pianoStatus, setPianoStatus] = useState<GrandPianoStatus>(() => getGrandPianoStatus());
+
+  useEffect(() => {
+    return subscribeGrandPianoStatus(setPianoStatus);
+  }, []);
+
+  // Lazily preload real Yamaha C5 Salamander Grand Piano samples when selected
+  useEffect(() => {
+    if (track.instrumentPreset !== 'grand-piano') return;
+    if (getGrandPianoStatus() === 'ready' || getGrandPianoStatus() === 'loading') return;
+    void audioEngine.init().then((ctx) => {
+      if (ctx) preloadGrandPiano(ctx).catch(() => {});
+    });
+  }, [track.instrumentPreset]);
 
   const press = (midi: number) => {
-    audioEngine.triggerLiveNoteOn(track.id, midi, 0.85);
+    audioEngine.triggerLiveNoteOn(track.id, midi, velocity);
     setActiveNotes((prev) => new Set(prev).add(midi));
   };
 
@@ -50,10 +71,10 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
   };
 
   return (
-    <div className="h-full bg-[#141418] flex flex-col">
-      {/* Top: Preset selector + Synth Controls */}
-      <div className="px-4 py-2 bg-[#1A1A1F] border-b border-[#2A2A30] flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex flex-wrap items-center gap-1.5">
+    <div className="h-full bg-[#121216] flex flex-col">
+      {/* Top: 12 Presets + Yamaha C5 status badge + Synth Controls */}
+      <div className="px-3 py-1.5 bg-gradient-to-b from-[#1d1d26] to-[#16161d] border-b border-[#2A2A34] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-1 flex-1 min-w-[280px]">
           {INSTRUMENT_PRESETS.map((p) => {
             const active = track.instrumentPreset === p.id;
             return (
@@ -61,18 +82,44 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
                 key={p.id}
                 onClick={() => setInstrumentPreset(track.id, p.id)}
                 style={{
-                  borderColor: active ? p.color : '#2F2F38',
-                  backgroundColor: active ? `${p.color}26` : '#222228',
+                  borderColor: active ? p.color : '#2F2F3C',
+                  backgroundColor: active ? `${p.color}28` : '#1E1E26',
+                  boxShadow: active ? `0 0 10px ${p.color}26` : undefined,
                 }}
-                className="px-2.5 py-1 rounded-md border text-[11px] font-semibold text-white transition-all hover:bg-[#2A2A34]"
+                className="px-2 py-0.5 rounded-md border text-[10.5px] font-semibold text-white transition-all hover:bg-[#2A2A36]"
               >
                 {p.name}
               </button>
             );
           })}
+
+          {track.instrumentPreset === 'grand-piano' && (
+            <span
+              title="Samples reales: Salamander Grand Piano (Yamaha C5) por Alexander Holm — licencia CC-BY 3.0. Con síntesis física de respaldo sin conexión."
+              className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold border ${
+                pianoStatus === 'ready'
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                  : pianoStatus === 'loading'
+                    ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                    : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+              }`}
+            >
+              {pianoStatus === 'loading' ? (
+                <>
+                  <Loader2 size={9} className="animate-spin" /> Cargando Yamaha C5 HD...
+                </>
+              ) : pianoStatus === 'ready' ? (
+                <>
+                  <Sparkles size={9} /> Yamaha C5 HD · CC-BY 3.0
+                </>
+              ) : (
+                'Piano físico (sin red)'
+              )}
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-4 shrink-0">
+        <div className="flex items-center gap-3 shrink-0">
           <Knob
             label="Ataque"
             value={track.synthParams.attack}
@@ -81,7 +128,7 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
             step={0.005}
             defaultValue={0.012}
             unit="s"
-            size={36}
+            size={32}
             color="#3B82F6"
             onChange={(val) => updateSynthParams(track.id, { attack: val })}
           />
@@ -93,7 +140,7 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
             step={0.02}
             defaultValue={0.8}
             unit="s"
-            size={36}
+            size={32}
             color="#10B981"
             onChange={(val) => updateSynthParams(track.id, { release: val })}
           />
@@ -105,7 +152,7 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
             step={50}
             defaultValue={3400}
             unit="Hz"
-            size={36}
+            size={32}
             color="#F59E0B"
             onChange={(val) => updateSynthParams(track.id, { cutoff: val })}
             formatValue={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)}`)}
@@ -118,35 +165,49 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
             step={0.2}
             defaultValue={1.2}
             unit="Q"
-            size={36}
+            size={32}
             color="#EC4899"
             onChange={(val) => updateSynthParams(track.id, { resonance: val })}
           />
-          <div className="flex items-center gap-1 pl-2 border-l border-[#2E2E36]">
+          <div className="flex flex-col items-center pl-2 border-l border-[#2E2E3A]">
+            <span className="text-[8.5px] uppercase font-bold text-[#8E8E9A] leading-none mb-1">
+              Vel {Math.round(velocity * 100)}%
+            </span>
+            <input
+              type="range"
+              min={0.25}
+              max={1.0}
+              step={0.02}
+              value={velocity}
+              onChange={(e) => setVelocity(parseFloat(e.target.value))}
+              className="bl-slider w-14"
+            />
+          </div>
+          <div className="flex items-center gap-0.5 pl-2 border-l border-[#2E2E3A]">
             <button
               onClick={() => setBaseOctave((o) => Math.max(1, o - 1))}
-              className="p-1 rounded bg-[#222228] hover:bg-[#303038] text-white"
+              className="p-1 rounded bg-[#22222C] hover:bg-[#30303E] text-white"
               title="Bajar octava"
             >
-              <ChevronLeft size={13} />
+              <ChevronLeft size={12} />
             </button>
-            <span className="text-[11px] font-mono font-bold text-white w-8 text-center">
+            <span className="text-[10.5px] font-mono font-bold text-white w-7 text-center">
               C{baseOctave}
             </span>
             <button
               onClick={() => setBaseOctave((o) => Math.min(6, o + 1))}
-              className="p-1 rounded bg-[#222228] hover:bg-[#303038] text-white"
+              className="p-1 rounded bg-[#22222C] hover:bg-[#30303E] text-white"
               title="Subir octava"
             >
-              <ChevronRight size={13} />
+              <ChevronRight size={12} />
             </button>
           </div>
         </div>
       </div>
 
-      {/* Playable 2-octave keyboard */}
-      <div className="flex-1 p-3 flex items-center justify-center overflow-x-auto">
-        <div className="relative flex h-full max-h-[155px] min-h-[110px] w-full max-w-[920px] select-none rounded-lg overflow-hidden border border-[#2E2E38] shadow-2xl">
+      {/* Playable 2-octave sculpted 3D keyboard */}
+      <div className="flex-1 p-2.5 flex items-center justify-center overflow-x-auto bg-[radial-gradient(ellipse_at_top,_rgba(59,130,246,0.08),_transparent_70%)]">
+        <div className="relative flex h-full max-h-[155px] min-h-[105px] w-full max-w-[960px] select-none rounded-xl overflow-hidden border border-[#343444] shadow-[0_14px_34px_rgba(0,0,0,0.65)] bg-[#0b0b0e] p-[2px]">
           {whiteKeys.map((midi, idx) => {
             const offset = midi - startMidi;
             const pc = midi % 12;
@@ -162,14 +223,22 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
                   onMouseDown={() => press(midi)}
                   onMouseUp={() => release(midi)}
                   onMouseLeave={() => activeNotes.has(midi) && release(midi)}
-                  className={`w-full h-full border-r border-[#2A2A32] flex flex-col justify-end items-center pb-2 transition-colors ${
-                    isPressed ? 'bg-[#F12C18] text-white' : 'bg-[#F0F0F5] hover:bg-white text-[#1A1A20]'
+                  style={{
+                    background: isPressed
+                      ? 'linear-gradient(180deg, #ff6454 0%, #F12C18 100%)'
+                      : 'linear-gradient(180deg, #e5e7ef 0%, #fcfcfe 18%, #f3f4f8 82%, #d8dce6 100%)',
+                    boxShadow: isPressed
+                      ? 'inset 0 3px 6px rgba(0,0,0,0.35)'
+                      : 'inset 0 -4px 6px rgba(0,0,0,0.12), inset 1px 0 0 rgba(255,255,255,0.8)',
+                  }}
+                  className={`w-full h-full border-r border-[#8d92a3]/50 rounded-b-[5px] flex flex-col justify-end items-center pb-2 transition-transform ${
+                    isPressed ? 'text-white translate-y-[1px]' : 'text-[#20222a] hover:brightness-105'
                   }`}
                 >
-                  <span className="text-[9px] font-mono font-bold opacity-60">
+                  <span className="text-[8.5px] font-mono font-bold opacity-55">
                     {labelByOffset[offset] || ''}
                   </span>
-                  <span className="text-[9px] font-mono font-semibold">
+                  <span className="text-[8.5px] font-mono font-semibold">
                     {midiToNoteName(midi)}
                   </span>
                 </button>
@@ -184,11 +253,19 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
                       release(blackMidi);
                     }}
                     onMouseLeave={() => activeNotes.has(blackMidi) && release(blackMidi)}
-                    className={`absolute top-0 -right-[32%] w-[64%] h-[60%] z-10 rounded-b-md border border-black flex flex-col justify-end items-center pb-1.5 shadow-lg transition-colors ${
-                      blackPressed ? 'bg-[#F12C18] text-white' : 'bg-[#18181D] hover:bg-[#2A2A34] text-[#9A9AA6]'
+                    style={{
+                      background: blackPressed
+                        ? 'linear-gradient(180deg, #ff5b4a 0%, #d41c0b 100%)'
+                        : 'linear-gradient(180deg, #32333f 0%, #17171f 75%, #0c0c10 100%)',
+                      boxShadow: blackPressed
+                        ? 'inset 0 2px 4px rgba(0,0,0,0.45)'
+                        : '0 4px 8px rgba(0,0,0,0.65), inset 0 1px 1px rgba(255,255,255,0.18)',
+                    }}
+                    className={`absolute top-0 -right-[32%] w-[64%] h-[60%] z-10 rounded-b-[6px] border border-black flex flex-col justify-end items-center pb-1.5 transition-transform ${
+                      blackPressed ? 'text-white translate-y-[1px]' : 'text-[#9A9AA6]'
                     }`}
                   >
-                    <span className="text-[8.5px] font-mono font-bold">
+                    <span className="text-[8px] font-mono font-bold">
                       {labelByOffset[blackMidi - startMidi] || ''}
                     </span>
                   </button>

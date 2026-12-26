@@ -28,7 +28,7 @@ import {
   type BuiltFxNode,
 } from './fx/FxGraphBuilder';
 import { createMasteringEngine, type BuiltMasteringEngine } from './mastering/MasteringEngine';
-import { scheduleSynthNote } from './instruments/SynthEngine';
+import { preloadGrandPiano, scheduleSynthNote } from './instruments/SynthEngine';
 import { triggerDrumSound } from './instruments/DrumEngine';
 import { triggerSamplerPad, type ActiveSamplerVoice } from './instruments/SamplerEngine';
 import { useStudioStore } from '../store/useStudioStore';
@@ -127,9 +127,10 @@ class AudioEngineImpl {
   private countInTimer: number | null = null;
   private playheadListeners = new Set<(beat: number, seconds: number) => void>();
 
-  // Reusable meter buffers (must match analyser.fftSize = 512)
+  // Reusable meter & FFT buffers (must match analyser.fftSize = 512)
   private meterBufL = new Float32Array(512);
   private meterBufR = new Float32Array(512);
+  private specBuf = new Uint8Array(256);
 
   // Store subscription unsubscribe
   private unsubStore: (() => void) | null = null;
@@ -551,6 +552,51 @@ class AudioEngineImpl {
     return this.measureAnalysers(this.masterAnalyserL, this.masterAnalyserR);
   }
 
+  getTrackSpectrum(trackId: string, numBars = 28): number[] {
+    const graph = this.trackGraphs.get(trackId);
+    if (!graph) {
+      if (this.micAnalyser) {
+        const track = useStudioStore.getState().project.tracks.find((tr) => tr.id === trackId);
+        if (track?.armed) return this.sampleSpectrum(this.micAnalyser, numBars);
+      }
+      return new Array(numBars).fill(0);
+    }
+    const spec = this.sampleSpectrum(graph.analyserL, numBars);
+    if (this.micAnalyser) {
+      const track = useStudioStore.getState().project.tracks.find((tr) => tr.id === trackId);
+      if (track?.armed) {
+        const micSpec = this.sampleSpectrum(this.micAnalyser, numBars);
+        for (let i = 0; i < numBars; i++) spec[i] = Math.max(spec[i], micSpec[i]);
+      }
+    }
+    return spec;
+  }
+
+  getMasterSpectrum(numBars = 24): number[] {
+    if (!this.masterAnalyserL) return new Array(numBars).fill(0);
+    return this.sampleSpectrum(this.masterAnalyserL, numBars);
+  }
+
+  private sampleSpectrum(analyser: AnalyserNode, numBars: number): number[] {
+    analyser.getByteFrequencyData(this.specBuf);
+    const out = new Array<number>(numBars);
+    const maxBin = Math.min(this.specBuf.length - 1, Math.floor(analyser.frequencyBinCount * 0.85));
+    for (let b = 0; b < numBars; b++) {
+      const startNorm = Math.pow(b / numBars, 1.85);
+      const endNorm = Math.pow((b + 1) / numBars, 1.85);
+      const i0 = Math.max(1, Math.floor(startNorm * maxBin));
+      const i1 = Math.max(i0 + 1, Math.min(maxBin, Math.ceil(endNorm * maxBin)));
+      let sum = 0;
+      let count = 0;
+      for (let i = i0; i <= i1; i++) {
+        sum += this.specBuf[i];
+        count++;
+      }
+      out[b] = count > 0 ? clamp(sum / (count * 255), 0, 1) : 0;
+    }
+    return out;
+  }
+
   private measureAnalysers(aL: AnalyserNode, aR: AnalyserNode): { l: number; r: number } {
     aL.getFloatTimeDomainData(this.meterBufL);
     aR.getFloatTimeDomainData(this.meterBufR);
@@ -941,7 +987,7 @@ class AudioEngineImpl {
           if (sound.muted || (hasDrumSolo && !sound.solo)) continue;
           const row = pattern[sound.id];
           if (row && row[stepIdx]) {
-            triggerDrumSound(ctx, dest, track.drumMachine.kit, sound, t, gainMul);
+            triggerDrumSound(ctx, dest, track.drumMachine.kit, sound, t, gainMul, track.drumMachine.kickStyle);
           }
         }
       }
@@ -1597,7 +1643,7 @@ class AudioEngineImpl {
     if (!track || !graph) return;
     const sound = track.drumMachine.sounds.find((s) => s.id === soundId);
     if (!sound) return;
-    triggerDrumSound(ctx, graph.inputGain, track.drumMachine.kit, sound, ctx.currentTime, 1.0);
+    triggerDrumSound(ctx, graph.inputGain, track.drumMachine.kit, sound, ctx.currentTime, 1.0, track.drumMachine.kickStyle);
   }
 
   async triggerLiveSamplerPad(trackId: string, padIndex: number): Promise<void> {
@@ -1648,6 +1694,17 @@ class AudioEngineImpl {
 
     const offline = new OfflineAudioContext(2, length, sampleRate);
     await ensureWorkletsLoaded(offline);
+
+    const hasGrandPiano = (onlyTrackId
+      ? proj.tracks.filter((tr) => tr.id === onlyTrackId)
+      : proj.tracks
+    ).some((tr) => tr.type === 'instrument' && tr.instrumentPreset === 'grand-piano');
+    if (hasGrandPiano) {
+      await Promise.race([
+        preloadGrandPiano(offline).catch(() => false),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 3500)),
+      ]);
+    }
 
     const masterBus = offline.createGain();
     const masterVol = offline.createGain();

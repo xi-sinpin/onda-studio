@@ -64,7 +64,7 @@ function dbToLin(db) {
 }
 
 // =========================================================================
-// 1. PITCHTUNE PROCESSOR (YIN detector + Granular Dual-Head Pitch Shifter)
+// 1. PITCHTUNE PROCESSOR (YIN + Median + ZCR Guard + Catmull-Rom Shifter)
 // =========================================================================
 class PitchTuneProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -72,9 +72,11 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
       { name: 'enabled', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
       { name: 'amount', defaultValue: 65, minValue: 0, maxValue: 100, automationRate: 'k-rate' },
       { name: 'speed', defaultValue: 60, minValue: 0, maxValue: 100, automationRate: 'k-rate' },
-      { name: 'mode', defaultValue: 0, minValue: 0, maxValue: 4, automationRate: 'k-rate' }, // 0=Classic,1=Duet,2=Robot,3=BigHarmony,4=ModernRap
+      { name: 'mode', defaultValue: 0, minValue: 0, maxValue: 5, automationRate: 'k-rate' }, // 0=Classic,1=Duet,2=Robot,3=BigHarmony,4=ModernRap,5=TrapMelodic
       { name: 'key', defaultValue: 0, minValue: 0, maxValue: 11, automationRate: 'k-rate' },
       { name: 'scale', defaultValue: 2, minValue: 0, maxValue: 2, automationRate: 'k-rate' },
+      { name: 'humanize', defaultValue: 20, minValue: 0, maxValue: 100, automationRate: 'k-rate' },
+      { name: 'mix', defaultValue: 100, minValue: 0, maxValue: 100, automationRate: 'k-rate' },
     ];
   }
 
@@ -90,11 +92,11 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
 
     this.grainBufSize = 4096;
     this.grainMask = this.grainBufSize - 1;
-    this.grainSize = 1792;
+    this.grainSize = 1400;
     this.delayBuf = new Float32Array(this.grainBufSize);
     this.writeIdx = 0;
 
-    // 3 pitch-shift voice phases (main, harmony1, harmony2)
+    // 3 pitch-shift voice phases (main, harmony1/double, harmony2)
     this.phaseMain = 0;
     this.phaseH1 = 0;
     this.phaseH2 = 0;
@@ -102,6 +104,8 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
     this.detectedHz = 0;
     this.detectedMidi = 0;
     this.targetMidi = 0;
+    this.lastTargetMidi = 0;
+    this.sustainedHops = 0;
     this.centsOff = 0;
     this.currentRatio = 1.0;
     this.targetRatio = 1.0;
@@ -109,8 +113,13 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
     this.harmony2Ratio = 0.75;
     this.voiced = false;
 
+    // 3-frame median filter to kill single-frame octave glitches
+    this.midiHist = [0, 0, 0];
+    this.midiHistIdx = 0;
+    this.midiHistCount = 0;
+
     this.telemetryCounter = 0;
-    this.telemetryInterval = Math.max(1024, Math.floor(this.sr / 15));
+    this.telemetryInterval = Math.max(1024, Math.floor(this.sr / 18));
     this.robotHpState = 0;
   }
 
@@ -119,16 +128,22 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
     const buf = this.analysisBuf;
     const w = this.analysisWrite;
 
-    // RMS gate
+    // RMS gate + Zero-Crossing Rate (ZCR) unvoiced consonant guard
     let energy = 0;
+    let zc = 0;
+    let prevSample = buf[w];
     for (let i = 0; i < this.analysisSize; i++) {
       const s = buf[(w + i) % this.analysisSize];
       energy += s * s;
+      if ((s >= 0 && prevSample < 0) || (s < 0 && prevSample >= 0)) zc++;
+      prevSample = s;
     }
     const rms = Math.sqrt(energy / this.analysisSize);
-    if (rms < 0.008) {
+    const zcr = zc / (this.analysisSize - 1);
+    if (rms < 0.008 || zcr > 0.24) {
       this.voiced = false;
       this.detectedHz = 0;
+      this.sustainedHops = 0;
       return;
     }
 
@@ -141,7 +156,6 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
 
     for (let tau = 1; tau <= maxLag; tau++) {
       let diff = 0;
-      // Step by 2 for fast low-latency CPU efficiency
       for (let i = 0; i < half; i += 2) {
         const idxA = (w + i) % this.analysisSize;
         const idxB = (w + i + tau) % this.analysisSize;
@@ -165,7 +179,6 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
     }
 
     if (tauEstimate === -1) {
-      // Fallback: find global minimum inside pitch range
       let minVal = 1e9;
       let minIdx = -1;
       for (let tau = minLag; tau < maxLag; tau++) {
@@ -174,13 +187,12 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
           minIdx = tau;
         }
       }
-      if (minVal < 0.36 && minIdx > 0) {
+      if (minVal < 0.34 && minIdx > 0) {
         tauEstimate = minIdx;
       }
     }
 
     if (tauEstimate > 0) {
-      // Parabolic interpolation
       const x0 = tauEstimate > 1 ? tauEstimate - 1 : tauEstimate;
       const x2 = tauEstimate + 1 < maxLag ? tauEstimate + 1 : tauEstimate;
       const s0 = yin[x0];
@@ -190,24 +202,55 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
       const betterTau = Math.abs(denom) > 1e-6 ? tauEstimate + (s2 - s0) / denom : tauEstimate;
       const hz = this.sr / betterTau;
       if (hz >= 70 && hz <= 1150) {
+        const rawMidi = 69 + 12 * Math.log2(hz / 440);
+        // 3-frame median filter
+        this.midiHist[this.midiHistIdx] = rawMidi;
+        this.midiHistIdx = (this.midiHistIdx + 1) % 3;
+        if (this.midiHistCount < 3) this.midiHistCount++;
+        let smoothedMidi = rawMidi;
+        if (this.midiHistCount >= 3) {
+          const a = this.midiHist[0];
+          const b = this.midiHist[1];
+          const c = this.midiHist[2];
+          smoothedMidi = Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
+        }
+
         this.voiced = true;
-        this.detectedHz = hz;
-        this.detectedMidi = 69 + 12 * Math.log2(hz / 440);
+        this.detectedMidi = smoothedMidi;
+        this.detectedHz = 440 * Math.pow(2, (smoothedMidi - 69) / 12);
+
+        // Pitch-adaptive grain size for phase-coherent vocal shifting
+        const period = this.sr / Math.max(75, this.detectedHz);
+        const nPeriods = Math.max(2, Math.round(1350 / period));
+        const targetGrain = clamp(Math.round(nPeriods * period), 512, 2048);
+        this.grainSize += (targetGrain - this.grainSize) * 0.14;
       }
     }
   }
 
+  // 4-point Catmull-Rom cubic interpolation for clean artifact-free pitch shifting
   readGrain(delaySamples) {
     let readPos = this.writeIdx - delaySamples;
     while (readPos < 0) readPos += this.grainBufSize;
-    const i0 = Math.floor(readPos) & this.grainMask;
-    const i1 = (i0 + 1) & this.grainMask;
-    const frac = readPos - Math.floor(readPos);
-    return this.delayBuf[i0] * (1 - frac) + this.delayBuf[i1] * frac;
+    const base = Math.floor(readPos);
+    const t = readPos - base;
+    const buf = this.delayBuf;
+    const mask = this.grainMask;
+
+    const y0 = buf[(base - 1) & mask];
+    const y1 = buf[base & mask];
+    const y2 = buf[(base + 1) & mask];
+    const y3 = buf[(base + 2) & mask];
+
+    const c0 = y1;
+    const c1 = 0.5 * (y2 - y0);
+    const c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
+    const c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
+    return ((c3 * t + c2) * t + c1) * t + c0;
   }
 
   readShiftedVoice(phase, ratio) {
-    const rate = (1 - ratio) / this.grainSize;
+    const rate = (1 - ratio) / Math.max(256, this.grainSize);
     let pA = phase;
     let pB = phase + 0.5;
     if (pB >= 1) pB -= 1;
@@ -241,19 +284,28 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
     const mode = Math.round(parameters.mode[0]);
     const keyIndex = Math.round(parameters.key[0]);
     const scaleType = Math.round(parameters.scale[0]);
+    const humanize = clamp(parameters.humanize[0], 0, 100) / 100;
+    const mix = clamp(parameters.mix[0], 0, 100) / 100;
 
-    // Retune smoothing alpha per sample
-    const effectiveSpeed = mode === 2 ? 0.99 : mode === 4 ? clamp(speed * 1.35 + 0.25, 0, 1) : speed;
-    const smoothMs = 120 * Math.pow(0.015, effectiveSpeed); // 120ms down to ~1.8ms
+    // Retune smoothing alpha per sample (relaxed on sustained notes by Humanize)
+    const sustainFactor = clamp(this.sustainedHops / 18, 0, 1);
+    const baseSpeed =
+      mode === 2
+        ? 0.99
+        : mode === 4
+          ? clamp(speed * 1.35 + 0.25, 0, 1)
+          : mode === 5
+            ? clamp(speed * 1.2 + 0.35, 0, 1)
+            : speed;
+    const effectiveSpeed = clamp(baseSpeed * (1 - humanize * 0.42 * sustainFactor), 0, 1);
+    const smoothMs = 125 * Math.pow(0.015, effectiveSpeed); // 125ms down to ~1.9ms
     const smoothAlpha = 1 - Math.exp(-1 / ((smoothMs * 0.001) * this.sr));
 
     for (let i = 0; i < blockLen; i++) {
       const mono = 0.5 * (inL[i] + inR[i]);
 
-      // Write circular buffers
       this.analysisBuf[this.analysisWrite] = mono;
       this.analysisWrite = (this.analysisWrite + 1) % this.analysisSize;
-
       this.delayBuf[this.writeIdx] = mono;
 
       this.hopCounter++;
@@ -263,22 +315,33 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
 
         if (this.voiced && this.detectedHz > 0) {
           const target = quantizeMidi(this.detectedMidi, keyIndex, scaleType);
+          if (Math.abs(target - this.lastTargetMidi) < 0.5) {
+            this.sustainedHops++;
+          } else {
+            this.sustainedHops = 0;
+            this.lastTargetMidi = target;
+          }
           this.targetMidi = target;
           const semitoneDiff = target - this.detectedMidi;
           this.centsOff = semitoneDiff * 100;
-          const correctedDiff = semitoneDiff * amount;
+
+          // Humanize preserves delicate micro-vibrato within ~45 cents
+          const vibPreserve =
+            Math.abs(semitoneDiff) < 0.45 ? 1 - humanize * 0.32 * sustainFactor : 1;
+          const correctedDiff = semitoneDiff * amount * vibPreserve;
           this.targetRatio = clamp(Math.pow(2, correctedDiff / 12), 0.5, 2.0);
 
           if (mode === 1) {
-            // Duet: +3rd diatonic
             const h1Midi = shiftScaleDegree(this.detectedMidi, 2, keyIndex, scaleType);
             this.harmony1Ratio = clamp(Math.pow(2, (h1Midi - this.detectedMidi) / 12), 0.5, 2.0);
           } else if (mode === 3) {
-            // Big Harmony: +3rd diatonic & -4th/5th diatonic
             const h1Midi = shiftScaleDegree(this.detectedMidi, 2, keyIndex, scaleType);
             const h2Midi = shiftScaleDegree(this.detectedMidi, -3, keyIndex, scaleType);
             this.harmony1Ratio = clamp(Math.pow(2, (h1Midi - this.detectedMidi) / 12), 0.5, 2.0);
             this.harmony2Ratio = clamp(Math.pow(2, (h2Midi - this.detectedMidi) / 12), 0.5, 2.0);
+          } else if (mode === 5) {
+            // Trap Melódico micro-double (+7 cents)
+            this.harmony1Ratio = this.targetRatio * 1.00405;
           }
         } else {
           this.targetRatio = 1.0;
@@ -286,7 +349,7 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
         }
       }
 
-      if (!enabled || amount <= 0.001) {
+      if (!enabled || amount <= 0.001 || mix <= 0.001) {
         outL[i] = inL[i];
         if (outR) outR[i] = inR[i];
       } else {
@@ -299,13 +362,11 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
         let wetR = mainWet;
 
         if (mode === 1) {
-          // Duet
           const [h1, n1] = this.readShiftedVoice(this.phaseH1, this.harmony1Ratio);
           this.phaseH1 = n1;
           wetL = mainWet * 0.8 + h1 * 0.48;
           wetR = mainWet * 0.8 + h1 * 0.34;
         } else if (mode === 2) {
-          // Robot metallic harmonic resonance
           const drive = Math.tanh(mainWet * 2.1);
           const hp = drive - this.robotHpState;
           this.robotHpState = drive * 0.25 + this.robotHpState * 0.75;
@@ -313,7 +374,6 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
           wetL = robo;
           wetR = robo;
         } else if (mode === 3) {
-          // Big Harmony wide stereo
           const [h1, n1] = this.readShiftedVoice(this.phaseH1, this.harmony1Ratio);
           const [h2, n2] = this.readShiftedVoice(this.phaseH2, this.harmony2Ratio);
           this.phaseH1 = n1;
@@ -321,18 +381,27 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
           wetL = mainWet * 0.74 + h1 * 0.42 + h2 * 0.16;
           wetR = mainWet * 0.74 + h1 * 0.16 + h2 * 0.42;
         } else if (mode === 4) {
-          // Modern Rap: tight snap + subtle crisp air excitement
           const shaped = Math.tanh(mainWet * 1.35) * 0.9;
           const air = shaped - this.robotHpState;
           this.robotHpState = shaped * 0.86 + this.robotHpState * 0.14;
           wetL = shaped + air * 0.18;
           wetR = shaped + air * 0.18;
+        } else if (mode === 5) {
+          // Trap Melódico: crisp lock + warm presence + gentle stereo micro-double
+          const [dbl, n1] = this.readShiftedVoice(this.phaseH1, this.harmony1Ratio);
+          this.phaseH1 = n1;
+          const warm = Math.tanh(mainWet * 1.25) * 0.92;
+          const air = warm - this.robotHpState;
+          this.robotHpState = warm * 0.88 + this.robotHpState * 0.12;
+          const core = warm + air * 0.12;
+          wetL = core * 0.86 + dbl * 0.14;
+          wetR = core * 0.78 + dbl * 0.26;
         }
 
-        const dryMix = 1 - Math.min(1, amount * 1.15);
-        const wetMix = 1 - dryMix;
-        outL[i] = inL[i] * dryMix + wetL * wetMix;
-        if (outR) outR[i] = inR[i] * dryMix + wetR * wetMix;
+        const shiftBlend = Math.min(1, amount * 1.15) * mix;
+        const dryMix = 1 - shiftBlend;
+        outL[i] = inL[i] * dryMix + wetL * shiftBlend;
+        if (outR) outR[i] = inR[i] * dryMix + wetR * shiftBlend;
       }
 
       this.writeIdx = (this.writeIdx + 1) & this.grainMask;
@@ -816,8 +885,79 @@ class RecorderProcessor extends AudioWorkletProcessor {
   }
 }
 
+// =========================================================================
+// 6. TRANSIENT SHAPER PROCESSOR (Dual-envelope attack/sustain designer)
+// =========================================================================
+class TransientShaperProcessor extends AudioWorkletProcessor {
+  static get parameterDescriptors() {
+    return [
+      { name: 'attack', defaultValue: 0, minValue: -1, maxValue: 1, automationRate: 'k-rate' },
+      { name: 'sustain', defaultValue: 0, minValue: -1, maxValue: 1, automationRate: 'k-rate' },
+      { name: 'gain', defaultValue: 0, minValue: -12, maxValue: 12, automationRate: 'k-rate' },
+    ];
+  }
+
+  constructor() {
+    super();
+    this.sr = sampleRate;
+    this.envFast = 0;
+    this.envSlow = 0;
+  }
+
+  process(inputs, outputs, parameters) {
+    const input = inputs[0];
+    const output = outputs[0];
+    if (!input || !input.length || !output || !output.length) return true;
+
+    const inL = input[0];
+    const inR = input.length > 1 ? input[1] : inL;
+    const outL = output[0];
+    const outR = output.length > 1 ? output[1] : null;
+
+    const attack = clamp(parameters.attack[0], -1, 1);
+    const sustain = clamp(parameters.sustain[0], -1, 1);
+    const makeup = dbToLin(clamp(parameters.gain[0], -12, 12));
+
+    const attFast = Math.exp(-1 / (0.0015 * this.sr));
+    const relFast = Math.exp(-1 / (0.035 * this.sr));
+    const attSlow = Math.exp(-1 / (0.028 * this.sr));
+    const relSlow = Math.exp(-1 / (0.26 * this.sr));
+    const susTarget = Math.pow(10, (sustain * 10) / 20);
+
+    for (let i = 0; i < inL.length; i++) {
+      const sL = inL[i];
+      const sR = inR[i];
+      const pk = Math.max(Math.abs(sL), Math.abs(sR));
+
+      this.envFast = pk > this.envFast
+        ? attFast * this.envFast + (1 - attFast) * pk
+        : relFast * this.envFast + (1 - relFast) * pk;
+      this.envSlow = pk > this.envSlow
+        ? attSlow * this.envSlow + (1 - attSlow) * pk
+        : relSlow * this.envSlow + (1 - relSlow) * pk;
+
+      const diff = this.envFast - this.envSlow;
+      let shapeGain = 1.0;
+      if (diff > 0) {
+        const ratio = clamp(diff / Math.max(0.02, this.envSlow + 0.02), 0, 2.5);
+        shapeGain = Math.max(0.15, 1 + attack * ratio * 1.4);
+      } else if (this.envSlow > 0.005) {
+        const weight = clamp(Math.abs(diff) / Math.max(0.02, this.envSlow + 0.02), 0, 1);
+        shapeGain = 1 + (susTarget - 1) * (0.35 + 0.65 * weight);
+      }
+
+      const g = shapeGain * makeup;
+      outL[i] = Math.tanh(sL * g * 0.95) / 0.95;
+      if (outR) outR[i] = Math.tanh(sR * g * 0.95) / 0.95;
+    }
+
+    return true;
+  }
+}
+
 registerProcessor('pitchtune-processor', PitchTuneProcessor);
 registerProcessor('dynamics-processor', DynamicsProcessor);
 registerProcessor('saturator-processor', SaturatorProcessor);
 registerProcessor('pitch-shifter-processor', PitchShifterProcessor);
 registerProcessor('recorder-processor', RecorderProcessor);
+registerProcessor('transient-shaper-processor', TransientShaperProcessor);

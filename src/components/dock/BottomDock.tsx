@@ -4,10 +4,12 @@ import {
   ChevronUp,
   FileText,
   Gauge,
+  Globe,
   Grid3x3,
   Music,
   Piano,
   Sliders,
+  SlidersHorizontal,
   Sparkles,
   Wand2,
 } from 'lucide-react';
@@ -21,18 +23,22 @@ import { AudioClipEditor } from './AudioClipEditor';
 import { VirtualInstrumentView } from './VirtualInstrumentView';
 import { DrumMachineView } from './DrumMachineView';
 import { SamplerView } from './SamplerView';
+import { SampleLibraryView } from './SampleLibraryView';
+import { MixerView } from './MixerView';
 import { LyricsView } from './LyricsView';
 import { TunerView } from './TunerView';
 
 const DOCK_TABS: { id: DockTab; label: string; icon: React.ReactNode }[] = [
-  { id: 'editor', label: 'Editor', icon: <Music size={13} /> },
-  { id: 'instrument', label: 'Instrumento', icon: <Piano size={13} /> },
-  { id: 'fx', label: 'FX', icon: <Sliders size={13} /> },
-  { id: 'vocal-fresh', label: 'Vocal Fresh V3', icon: <Wand2 size={13} /> },
-  { id: 'autopitch', label: 'PitchTune', icon: <Sparkles size={13} /> },
-  { id: 'sampler', label: 'Sampler', icon: <Grid3x3 size={13} /> },
-  { id: 'lyrics', label: 'Letras', icon: <FileText size={13} /> },
-  { id: 'tuner', label: 'Afinador', icon: <Gauge size={13} /> },
+  { id: 'editor', label: 'Editor', icon: <Music size={12} /> },
+  { id: 'instrument', label: 'Instrumento', icon: <Piano size={12} /> },
+  { id: 'fx', label: 'FX', icon: <Sliders size={12} /> },
+  { id: 'vocal-fresh', label: 'Vocal Fresh V3', icon: <Wand2 size={12} /> },
+  { id: 'autopitch', label: 'PitchTune', icon: <Sparkles size={12} /> },
+  { id: 'sampler', label: 'Sampler', icon: <Grid3x3 size={12} /> },
+  { id: 'samples', label: 'Samples', icon: <Globe size={12} /> },
+  { id: 'mixer', label: 'Mezclador', icon: <SlidersHorizontal size={12} /> },
+  { id: 'lyrics', label: 'Letras', icon: <FileText size={12} /> },
+  { id: 'tuner', label: 'Afinador', icon: <Gauge size={12} /> },
 ];
 
 export const BottomDock: React.FC = () => {
@@ -80,6 +86,10 @@ export const BottomDock: React.FC = () => {
         return <AutoPitchView />;
       case 'sampler':
         return <SamplerView />;
+      case 'samples':
+        return <SampleLibraryView />;
+      case 'mixer':
+        return <MixerView />;
       case 'lyrics':
         return <LyricsView />;
       case 'tuner':
@@ -171,7 +181,7 @@ export const BottomDock: React.FC = () => {
               <button
                 key={tab.id}
                 onClick={() => setActiveDockTab(tab.id)}
-                className={`relative px-3 h-[36px] flex items-center gap-1.5 text-[11.5px] font-semibold whitespace-nowrap transition-colors ${
+                className={`relative px-2.5 h-[36px] flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                   active
                     ? 'text-white bg-gradient-to-b from-[#262631] to-[#1c1c24]'
                     : 'text-[#9090a0] hover:text-white hover:bg-[#22222a]/70'

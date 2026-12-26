@@ -13,6 +13,7 @@ import type {
   FxPluginType,
   GridDivision,
   InstrumentPresetId,
+  KickStyleId,
   LyricLine,
   MasteringSettings,
   MidiNote,
@@ -29,7 +30,7 @@ import { TRACK_COLORS, uid, clamp, snapBeat, secondsToBeats } from '../utils/mus
 import { applyClipOverwrite } from '../utils/clipOverwrite';
 import { audioBufferRegistry } from '../audio/AudioBufferRegistry';
 import { FX_PRESETS, createFxInstance } from '../audio/fx/fxCatalog';
-import { createDefaultDrumMachine } from '../audio/instruments/DrumEngine';
+import { createDefaultDrumMachine, KIT_DEFAULT_KICK } from '../audio/instruments/DrumEngine';
 import { createDefaultSamplerPads } from '../audio/instruments/SamplerEngine';
 import { INSTRUMENT_PRESETS } from '../audio/instruments/SynthEngine';
 
@@ -112,6 +113,9 @@ export function createTrackFactory(
       syncProjectKey: true,
       key,
       scale,
+      humanize: 20,
+      mix: 100,
+      formant: 0,
     },
     automation: {
       visible: false,
@@ -295,6 +299,13 @@ export interface StudioStore {
   setInstrumentPreset: (trackId: string, preset: InstrumentPresetId) => void;
   updateSynthParams: (trackId: string, patch: Partial<SynthParams>) => void;
   setDrumKit: (trackId: string, kit: DrumKitId) => void;
+  setDrumKickStyle: (trackId: string, kickStyle: KickStyleId) => void;
+  applyDrumGroovePreset: (
+    trackId: string,
+    pat: DrumPatternId,
+    patternData: Record<string, boolean[]>,
+    recommendedKit?: DrumKitId
+  ) => void;
   setDrumActivePattern: (trackId: string, pat: DrumPatternId) => void;
   toggleDrumStep: (trackId: string, pat: DrumPatternId, soundId: string, stepIndex: number) => void;
   clearDrumPattern: (trackId: string, pat: DrumPatternId) => void;
@@ -1319,7 +1330,28 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       project: {
         ...s.project,
         tracks: s.project.tracks.map((t) =>
-          t.id === trackId ? { ...t, drumMachine: { ...t.drumMachine, kit } } : t
+          t.id === trackId
+            ? {
+                ...t,
+                drumMachine: {
+                  ...t.drumMachine,
+                  kit,
+                  kickStyle: KIT_DEFAULT_KICK[kit],
+                },
+              }
+            : t
+        ),
+      },
+    })),
+
+  setDrumKickStyle: (trackId, kickStyle) =>
+    set((s) => ({
+      project: {
+        ...s.project,
+        tracks: s.project.tracks.map((t) =>
+          t.id === trackId
+            ? { ...t, drumMachine: { ...t.drumMachine, kickStyle } }
+            : t
         ),
       },
     })),
@@ -1356,6 +1388,34 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
         }),
       },
     })),
+
+  applyDrumGroovePreset: (trackId, pat, patternData, recommendedKit) => {
+    get().pushHistory();
+    set((s) => ({
+      project: {
+        ...s.project,
+        tracks: s.project.tracks.map((t) => {
+          if (t.id !== trackId) return t;
+          const nextPat: Record<string, boolean[]> = {};
+          for (const sound of t.drumMachine.sounds) {
+            nextPat[sound.id] = patternData[sound.id]
+              ? [...patternData[sound.id]]
+              : new Array(16).fill(false);
+          }
+          return {
+            ...t,
+            drumMachine: {
+              ...t.drumMachine,
+              ...(recommendedKit
+                ? { kit: recommendedKit, kickStyle: KIT_DEFAULT_KICK[recommendedKit] }
+                : {}),
+              patterns: { ...t.drumMachine.patterns, [pat]: nextPat },
+            },
+          };
+        }),
+      },
+    }));
+  },
 
   clearDrumPattern: (trackId, pat) => {
     get().pushHistory();

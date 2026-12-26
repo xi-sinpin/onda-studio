@@ -63,6 +63,8 @@ export const FX_CATALOG: FxPluginMeta[] = [
       { key: 'punch', label: 'Punch', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 55 },
       { key: 'presence', label: 'Presence', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 58 },
       { key: 'space', label: 'Space', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 28 },
+      { key: 'warmth', label: 'Warmth', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 32 },
+      { key: 'width', label: 'Width', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 24 },
       {
         key: 'style',
         label: 'Estilo',
@@ -70,9 +72,11 @@ export const FX_CATALOG: FxPluginMeta[] = [
         defaultValue: 'trap-urbano',
         options: [
           { value: 'trap-urbano', label: 'Trap/Urbano' },
+          { value: 'reggaeton-rkt', label: 'Reggaeton/RKT' },
           { value: 'pop-brillante', label: 'Pop Brillante' },
           { value: 'rap-seco', label: 'Rap Seco' },
           { value: 'rnb-suave', label: 'R&B Suave' },
+          { value: 'calida-acustica', label: 'Cálida/Acústica' },
           { value: 'podcast-radio', label: 'Podcast/Radio' },
         ],
       },
@@ -175,6 +179,35 @@ export const FX_CATALOG: FxPluginMeta[] = [
       { key: 'reduction', label: 'Reducción', type: 'knob', min: 0, max: 18, step: 0.5, unit: 'dB', defaultValue: 9 },
     ],
   },
+  {
+    type: 'ott-multiband',
+    name: 'OTT Multiband',
+    shortName: 'OTT-3B',
+    category: 'Dinámica',
+    color: '#0EA5E9',
+    description: 'Compresor multibanda agresivo estilo EDM/Trap (bajos, medios y agudos independientes).',
+    hasGrMeter: true,
+    params: [
+      { key: 'depth', label: 'Prof.', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 52 },
+      { key: 'lowGain', label: 'Graves', type: 'knob', min: -12, max: 12, step: 0.5, unit: 'dB', defaultValue: 2 },
+      { key: 'midGain', label: 'Medios', type: 'knob', min: -12, max: 12, step: 0.5, unit: 'dB', defaultValue: 1.5 },
+      { key: 'highGain', label: 'Agudos', type: 'knob', min: -12, max: 12, step: 0.5, unit: 'dB', defaultValue: 3 },
+      { key: 'output', label: 'Salida', type: 'knob', min: -12, max: 12, step: 0.5, unit: 'dB', defaultValue: 0 },
+    ],
+  },
+  {
+    type: 'transient-shaper',
+    name: 'Transient Shaper',
+    shortName: 'PUNCH',
+    category: 'Dinámica',
+    color: '#F59E0B',
+    description: 'Moldea el ataque y el cuerpo de kicks, snares, 808s y guitarras percusivas.',
+    params: [
+      { key: 'attack', label: 'Ataque', type: 'knob', min: -100, max: 100, step: 1, unit: '%', defaultValue: 32 },
+      { key: 'sustain', label: 'Sustain', type: 'knob', min: -100, max: 100, step: 1, unit: '%', defaultValue: 0 },
+      { key: 'gain', label: 'Salida', type: 'knob', min: -12, max: 12, step: 0.5, unit: 'dB', defaultValue: 0 },
+    ],
+  },
 
   // ========== EQ Y FILTROS ==========
   {
@@ -235,6 +268,20 @@ export const FX_CATALOG: FxPluginMeta[] = [
       { key: 'q', label: 'Reson.', type: 'knob', min: 0.5, max: 14, step: 0.1, unit: 'Q', defaultValue: 3.5 },
     ],
   },
+  {
+    type: 'telephone-fx',
+    name: 'Telephone / Radio',
+    shortName: 'RADIO',
+    category: 'EQ y Filtros',
+    color: '#F59E0B',
+    description: 'Filtro pasabanda abrupto con saturación lo-fi y compresión para adlibs e intros.',
+    params: [
+      { key: 'lowCut', label: 'Corte Grave', type: 'knob', min: 250, max: 1400, step: 10, unit: 'Hz', defaultValue: 520 },
+      { key: 'highCut', label: 'Corte Agudo', type: 'knob', min: 1200, max: 6000, step: 50, unit: 'Hz', defaultValue: 3100 },
+      { key: 'grit', label: 'Grit', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 38 },
+      { key: 'mix', label: 'Mix', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 100 },
+    ],
+  },
 
   // ========== REVERB ==========
   {
@@ -287,6 +334,20 @@ export const FX_CATALOG: FxPluginMeta[] = [
       { key: 'mix', label: 'Mix', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 22 },
       { key: 'decay', label: 'Espacio', type: 'knob', min: 0.2, max: 1.5, step: 0.05, unit: 's', defaultValue: 0.55 },
       { key: 'tone', label: 'Color', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 70 },
+    ],
+  },
+  {
+    type: 'shimmer-reverb',
+    name: 'Shimmer Reverb',
+    shortName: 'SHIMMER',
+    category: 'Reverb',
+    color: '#818CF8',
+    description: 'Reverb etérea con cola en octava superior (+12 st) para melodías, pads y voces.',
+    params: [
+      { key: 'mix', label: 'Mix', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 38 },
+      { key: 'decay', label: 'Cola', type: 'knob', min: 0.8, max: 6.0, step: 0.1, unit: 's', defaultValue: 3.4 },
+      { key: 'shimmer', label: 'Octava +12', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 58 },
+      { key: 'tone', label: 'Brillo', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 64 },
     ],
   },
 
@@ -430,6 +491,44 @@ export const FX_CATALOG: FxPluginMeta[] = [
       { key: 'mix', label: 'Mix', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 75 },
     ],
   },
+  {
+    type: 'vinyl-lofi',
+    name: 'Vinyl Lo-Fi',
+    shortName: 'VINYL',
+    category: 'Modulación',
+    color: '#A78BFA',
+    description: 'Textura de disco de vinilo con polvo/crackle real, filtro de época y wow analógico.',
+    params: [
+      { key: 'age', label: 'Época', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 50 },
+      { key: 'wow', label: 'Wow', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 35 },
+      { key: 'crackle', label: 'Vinilo', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 28 },
+      { key: 'drive', label: 'Satur.', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 22 },
+    ],
+  },
+  {
+    type: 'auto-pan',
+    name: 'Auto-Pan Sync',
+    shortName: 'AUTOPAN',
+    category: 'Modulación',
+    color: '#38BDF8',
+    description: 'Paneo estéreo rítmico sincronizado al BPM con onda seno, triángulo o cuadrada.',
+    params: [
+      { key: 'subdivision', label: 'Tiempo', type: 'select', defaultValue: '1/4', options: SUBDIV_OPTIONS },
+      { key: 'freeMs', label: 'Libre ms', type: 'knob', min: 60, max: 2000, step: 10, unit: 'ms', defaultValue: 500 },
+      { key: 'depth', label: 'Prof.', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 75 },
+      {
+        key: 'shape',
+        label: 'Onda',
+        type: 'select',
+        defaultValue: 'sine',
+        options: [
+          { value: 'sine', label: 'Seno' },
+          { value: 'triangle', label: 'Triángulo' },
+          { value: 'square', label: 'Cuadrada' },
+        ],
+      },
+    ],
+  },
 
   // ========== DISTORSIÓN Y AMPS ==========
   {
@@ -534,6 +633,20 @@ export const FX_CATALOG: FxPluginMeta[] = [
       { key: 'master', label: 'Master', type: 'knob', min: -12, max: 12, step: 0.5, unit: 'dB', defaultValue: 0 },
     ],
   },
+  {
+    type: 'tape-warmth',
+    name: 'Tape Warmth',
+    shortName: 'TAPE',
+    category: 'Distorsión y Amps',
+    color: '#FB923C',
+    description: 'Saturación suave de cinta analógica con realce grave cálido y recorte dulce de agudos.',
+    params: [
+      { key: 'drive', label: 'Drive', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 38 },
+      { key: 'warmth', label: 'Calidez', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 48 },
+      { key: 'mix', label: 'Mix', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 85 },
+      { key: 'output', label: 'Salida', type: 'knob', min: -12, max: 12, step: 0.5, unit: 'dB', defaultValue: 0 },
+    ],
+  },
 
   // ========== TONO Y ESPACIALIDAD ==========
   {
@@ -587,6 +700,19 @@ export const FX_CATALOG: FxPluginMeta[] = [
       { key: 'drive', label: 'Armón.', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 28 },
     ],
   },
+  {
+    type: 'vocal-doubler',
+    name: 'Vocal Doubler',
+    shortName: 'DOUBLER',
+    category: 'Tono y Espacialidad',
+    color: '#F472B6',
+    description: 'Doblaje estéreo real >220 Hz que ensancha coros y estribillos manteniendo la voz firme.',
+    params: [
+      { key: 'width', label: 'Amplitud', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 68 },
+      { key: 'detune', label: 'Detune', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 32 },
+      { key: 'mix', label: 'Mix', type: 'knob', min: 0, max: 100, step: 1, unit: '%', defaultValue: 42 },
+    ],
+  },
 ];
 
 export const FX_CATALOG_MAP: Record<FxPluginType, FxPluginMeta> = Object.fromEntries(
@@ -613,7 +739,7 @@ export function createFxInstance(
 export interface FxPreset {
   id: string;
   name: string;
-  category: 'Voz' | 'Guitarra' | 'Bajo / 808' | 'Teclados';
+  category: 'Voz' | 'Batería' | 'Guitarra' | 'Bajo / 808' | 'Teclados';
   description: string;
   chain: { type: FxPluginType; params: FxParamValueMap }[];
 }
@@ -758,6 +884,87 @@ export const FX_PRESETS: FxPreset[] = [
       { type: 'eq3-m', params: { low: 2, mid: -1, midFreq: 650, high: 1.5 } },
       { type: 'dimension-b', params: { width: 58, mix: 38 } },
       { type: 'studio-reverb', params: { mix: 26, decay: 2.3, tone: 54 } },
+    ],
+  },
+  {
+    id: 'reggaeton-lead',
+    name: 'Reggaeton / RKT Lead',
+    category: 'Voz',
+    description: 'Voz urbana brillante al frente con Vocal Fresh V3, Doubler sutil y eco 1/8.',
+    chain: [
+      {
+        type: 'vocal-fresh-v3',
+        params: {
+          freshness: 90,
+          clean: 68,
+          punch: 66,
+          presence: 78,
+          space: 26,
+          warmth: 34,
+          width: 28,
+          style: 'reggaeton-rkt',
+          abBypass: false,
+        },
+      },
+      { type: 'vocal-doubler', params: { width: 58, detune: 24, mix: 24 } },
+      { type: 'filter-echo', params: { subdivision: '1/8', feedback: 28, filterFreq: 2100, mix: 16 } },
+    ],
+  },
+  {
+    id: 'adlib-radio',
+    name: 'Adlib Radio / Intro',
+    category: 'Voz',
+    description: 'Adlibs filtrados tipo teléfono con saturación, eco ping-pong y reverb amplia.',
+    chain: [
+      { type: 'telephone-fx', params: { lowCut: 580, highCut: 2900, grit: 45, mix: 100 } },
+      { type: 'ping-pong-delay', params: { subdivision: '1/8D', feedback: 46, mix: 32 } },
+      { type: 'studio-reverb', params: { mix: 28, decay: 2.1, tone: 52 } },
+    ],
+  },
+  {
+    id: 'ott-master-drums',
+    name: 'OTT Punch Batería',
+    category: 'Batería',
+    description: 'Pegada agresiva para kits y loops con Transient Shaper, OTT y calidez de cinta.',
+    chain: [
+      { type: 'transient-shaper', params: { attack: 45, sustain: -12, gain: 0.5 } },
+      { type: 'ott-multiband', params: { depth: 44, lowGain: 2.5, midGain: 1, highGain: 3.5, output: -1 } },
+      { type: 'tape-warmth', params: { drive: 34, warmth: 42, mix: 70, output: 0 } },
+      { type: 'limiter', params: { makeup: 1.5, ceiling: -0.6, release: 75 } },
+    ],
+  },
+  {
+    id: 'lofi-vinyl-keys',
+    name: 'Lo-Fi Vinyl Keys',
+    category: 'Teclados',
+    description: 'Teclas nostálgicas con vinilo real, wow analógico, cinta y shimmer suave.',
+    chain: [
+      { type: 'vinyl-lofi', params: { age: 58, wow: 42, crackle: 32, drive: 26 } },
+      { type: 'tape-warmth', params: { drive: 28, warmth: 55, mix: 80, output: 0 } },
+      { type: 'studio-reverb', params: { mix: 28, decay: 2.4, tone: 42 } },
+    ],
+  },
+  {
+    id: 'shimmer-dream',
+    name: 'Shimmer Etéreo',
+    category: 'Teclados',
+    description: 'Atmósfera celestial con Shimmer +12 st, Auto-Pan suave y calidez.',
+    chain: [
+      { type: 'tape-warmth', params: { drive: 22, warmth: 45, mix: 65, output: 0 } },
+      { type: 'shimmer-reverb', params: { mix: 48, decay: 4.2, shimmer: 68, tone: 72 } },
+      { type: 'auto-pan', params: { subdivision: '1/2', depth: 45, shape: 'sine' } },
+    ],
+  },
+  {
+    id: 'drill-808-slam',
+    name: 'Drill 808 Slam',
+    category: 'Bajo / 808',
+    description: '808 agresivo con sub-armónicos, transient punch, tape drive y limitador brickwall.',
+    chain: [
+      { type: 'transient-shaper', params: { attack: 35, sustain: 15, gain: 0 } },
+      { type: 'sub-bass-enhancer', params: { freq: 58, boost: 7.5, drive: 56 } },
+      { type: 'tape-warmth', params: { drive: 52, warmth: 48, mix: 85, output: -1 } },
+      { type: 'limiter', params: { makeup: 2.5, ceiling: -0.5, release: 70 } },
     ],
   },
 ];

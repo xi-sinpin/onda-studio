@@ -4,6 +4,17 @@ import { useStudioStore } from '../../store/useStudioStore';
 import { FX_CATALOG, FX_CATEGORIES } from '../../audio/fx/fxCatalog';
 import type { FxCategory } from '../../types/studio';
 
+const NEW_FX_TYPES = new Set([
+  'ott-multiband',
+  'transient-shaper',
+  'telephone-fx',
+  'shimmer-reverb',
+  'vinyl-lofi',
+  'auto-pan',
+  'tape-warmth',
+  'vocal-doubler',
+]);
+
 export const AddFxModal: React.FC = () => {
   const open = useStudioStore((s) => s.showAddFxModal);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
@@ -20,6 +31,7 @@ export const AddFxModal: React.FC = () => {
       if (
         q &&
         !item.name.toLowerCase().includes(q) &&
+        !item.shortName.toLowerCase().includes(q) &&
         !item.description.toLowerCase().includes(q) &&
         !item.category.toLowerCase().includes(q)
       ) {
@@ -93,7 +105,9 @@ export const AddFxModal: React.FC = () => {
               className={`group text-left bg-[#222228] hover:bg-[#292934] border rounded-xl p-3 flex items-start gap-3 transition-all ${
                 meta.featured
                   ? 'border-[#06B6D4]/70 bg-[#06B6D4]/8 hover:bg-[#06B6D4]/14'
-                  : 'border-[#2E2E36] hover:border-[#4A4A58]'
+                  : NEW_FX_TYPES.has(meta.type)
+                    ? 'border-[#10B981]/45 hover:border-[#10B981]/80'
+                    : 'border-[#2E2E36] hover:border-[#4A4A58]'
               }`}
             >
               <div
@@ -109,6 +123,11 @@ export const AddFxModal: React.FC = () => {
                     {meta.featured && (
                       <span className="px-1.5 py-0.2 rounded text-[8px] font-extrabold bg-[#06B6D4] text-[#082F38] tracking-wide shrink-0">
                         ESTRELLA
+                      </span>
+                    )}
+                    {NEW_FX_TYPES.has(meta.type) && (
+                      <span className="px-1.5 py-0.2 rounded text-[8px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 tracking-wide shrink-0">
+                        NUEVO
                       </span>
                     )}
                   </div>
