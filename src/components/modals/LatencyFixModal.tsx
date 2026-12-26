@@ -22,7 +22,7 @@ import { clamp } from '../../utils/music';
 const HARDWARE_PRESETS: { label: string; ms: number; hint: string }[] = [
   { label: 'Interfaz USB', ms: 20, hint: 'Baja latencia' },
   { label: 'Mic PC / Laptop', ms: 75, hint: 'Típico integrado' },
-  { label: 'Auriculares Cable', ms: 105, hint: 'Estándar TRRS/USB' },
+  { label: 'Auric. Cable', ms: 105, hint: 'Estándar TRRS/USB' },
   { label: 'Bluetooth', ms: 220, hint: 'Delay inalámbrico' },
 ];
 
@@ -127,6 +127,7 @@ export const LatencyFixModal: React.FC = () => {
     } finally {
       abortRef.current = null;
       setCalibrating(false);
+      setProgress(null);
     }
   };
 
@@ -187,9 +188,9 @@ export const LatencyFixModal: React.FC = () => {
           </button>
         </div>
 
-        <div className="p-4 sm:p-5 space-y-4">
+        <div className="p-4 space-y-3">
           {/* BLOCK 1: Automatic Acoustic Loopback Test */}
-          <div className="bg-[#141418] border border-[#2A2A30] rounded-xl p-4 space-y-3">
+          <div className="bg-[#141418] border border-[#2A2A30] rounded-xl p-3 space-y-2.5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-xs font-bold text-white flex items-center gap-1.5">
@@ -215,9 +216,9 @@ export const LatencyFixModal: React.FC = () => {
               </button>
             </div>
 
-            {/* Live progress bar & 5 pulse dots */}
-            {(calibrating || progress) && (
-              <div className="space-y-2 pt-1">
+            {/* Live progress bar & 5 pulse dots (only while calibrating) */}
+            {calibrating && progress && (
+              <div className="space-y-1.5 pt-0.5">
                 <div className="flex items-center justify-between text-[10.5px]">
                   <span className="text-[#D8D8E2] font-medium">
                     {progress?.status ?? 'Listo'}
@@ -285,7 +286,7 @@ export const LatencyFixModal: React.FC = () => {
           </div>
 
           {/* BLOCK 2: Manual Fine-Tune & Hardware Presets */}
-          <div className="bg-[#141418] border border-[#2A2A30] rounded-xl p-4 space-y-3">
+          <div className="bg-[#141418] border border-[#2A2A30] rounded-xl p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-bold text-white">
                 2. Ajuste Manual de Compensación
@@ -392,7 +393,7 @@ export const LatencyFixModal: React.FC = () => {
 
           {/* BLOCK 3: Direct Monitoring Toggle + Hardware Telemetry */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div className="bg-[#141418] border border-[#2A2A30] rounded-xl p-3.5 flex flex-col justify-between gap-2.5">
+            <div className="bg-[#141418] border border-[#2A2A30] rounded-xl p-3 flex flex-col justify-between gap-2">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-2">
                   <Headphones size={15} className="text-[#10B981] shrink-0 mt-0.5" />
@@ -422,7 +423,7 @@ export const LatencyFixModal: React.FC = () => {
               </div>
             </div>
 
-            <div className="bg-[#141418] border border-[#2A2A30] rounded-xl p-3.5 space-y-2">
+            <div className="bg-[#141418] border border-[#2A2A30] rounded-xl p-3 space-y-2">
               <div className="text-xs font-bold text-white">Diagnóstico de Hardware</div>
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="bg-[#1D1D24] border border-[#2B2B34] rounded-lg py-1.5 px-1">

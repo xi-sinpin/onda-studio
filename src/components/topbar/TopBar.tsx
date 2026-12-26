@@ -157,9 +157,9 @@ export const TopBar: React.FC = () => {
   };
 
   return (
-    <header className="h-[54px] bg-[#1A1A1E] border-b border-[#2A2A30] px-2.5 flex items-center justify-between gap-1.5 shrink-0 z-30">
+    <header className="h-[54px] bg-[#1A1A1E] border-b border-[#2A2A30] px-2 flex items-center justify-between gap-1 shrink-0 z-30">
       {/* LEFT: Brand, Project Name, Undo/Redo */}
-      <div className="flex items-center gap-2 min-w-0 shrink-0">
+      <div className="flex items-center gap-1.5 min-w-0 shrink-0">
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="w-7 h-7 rounded-md bg-[#F12C18] flex items-center justify-center shadow-sm">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
@@ -195,13 +195,13 @@ export const TopBar: React.FC = () => {
                 setEditingName(false);
               }
             }}
-            className="bg-[#121214] border border-[#F12C18] rounded px-2 py-1 text-xs font-semibold text-white outline-none min-w-[125px] max-w-[175px]"
+            className="bg-[#121214] border border-[#F12C18] rounded px-1.5 py-1 text-xs font-semibold text-white outline-none min-w-[100px] max-w-[136px]"
           />
         ) : (
           <button
             onClick={() => setEditingName(true)}
             title="Clic para renombrar el proyecto"
-            className="text-xs font-semibold text-[#F4F4F6] hover:bg-[#26262D] px-2 py-1 rounded truncate min-w-[125px] max-w-[175px] shrink-0 text-left transition-colors"
+            className="text-xs font-semibold text-[#F4F4F6] hover:bg-[#26262D] px-1.5 py-1 rounded truncate min-w-[100px] max-w-[136px] shrink-0 text-left transition-colors"
           >
             {project.name}
           </button>
@@ -281,8 +281,8 @@ export const TopBar: React.FC = () => {
         </div>
 
         {/* LCD Digital Display */}
-        <div className="flex items-center gap-2 bg-[#121214] border border-[#2A2A30] rounded-lg px-2.5 py-1 h-[38px]">
-          <div className="flex flex-col items-end pr-2 border-r border-[#2A2A30]">
+        <div className="flex items-center gap-1.5 bg-[#121214] border border-[#2A2A30] rounded-lg px-2 py-1 h-[38px]">
+          <div className="flex flex-col items-end pr-1.5 border-r border-[#2A2A30]">
             <span
               ref={barRef}
               className="text-[12px] font-mono font-bold text-[#F4F4F6] leading-tight tabular-nums"
@@ -298,7 +298,7 @@ export const TopBar: React.FC = () => {
           </div>
 
           {/* BPM + Tap Tempo */}
-          <div className="flex items-center gap-1 pr-2 border-r border-[#2A2A30]">
+          <div className="flex items-center gap-1 pr-1.5 border-r border-[#2A2A30]">
             <div className="flex flex-col items-center">
               <input
                 type="number"
@@ -309,7 +309,7 @@ export const TopBar: React.FC = () => {
                 onBlur={handleCommitBpm}
                 onKeyDown={(e) => e.key === 'Enter' && handleCommitBpm()}
                 aria-label="BPM"
-                className="w-11 bg-transparent text-center text-[12px] font-mono font-bold text-white outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                className="w-9 bg-transparent text-center text-[12px] font-mono font-bold text-white outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
               />
               <span className="text-[8.5px] font-semibold text-[#7A7A86] tracking-wider leading-none">
                 BPM
@@ -325,7 +325,7 @@ export const TopBar: React.FC = () => {
           </div>
 
           {/* Time Signature */}
-          <div className="hidden md:flex flex-col items-center pr-2 border-r border-[#2A2A30]">
+          <div className="hidden md:flex flex-col items-center pr-1.5 border-r border-[#2A2A30]">
             <select
               value={`${project.timeSignature[0]}/${project.timeSignature[1]}`}
               onChange={(e) => {
@@ -347,7 +347,7 @@ export const TopBar: React.FC = () => {
           </div>
 
           {/* Key & Scale */}
-          <div className="hidden lg:flex items-center gap-1 pr-2 border-r border-[#2A2A30]">
+          <div className="hidden lg:flex items-center gap-1 pr-1.5 border-r border-[#2A2A30]">
             <div className="flex flex-col items-center">
               <div className="flex items-center gap-0.5">
                 <select
@@ -463,10 +463,10 @@ export const TopBar: React.FC = () => {
         </div>
       </div>
 
-      {/* RIGHT: Master VU + Mastering + Save/Load/Export */}
-      <div className="flex items-center gap-1.5 shrink-0">
-        <div className="relative hidden md:flex items-center gap-1.5 pr-1" ref={masterRef}>
-          <VuMeter width={44} height={14} orientation="horizontal" />
+      {/* RIGHT: Master VU + Latency + Mastering + Save/Load/Export */}
+      <div className="flex items-center gap-1 shrink-0">
+        <div className="relative hidden md:flex items-center gap-1 pr-0.5" ref={masterRef}>
+          <VuMeter width={36} height={14} orientation="horizontal" />
           <button
             onClick={() => setShowMasterVol((v) => !v)}
             title={`Volumen Master: ${formatDb(project.masterVolume)}`}
@@ -513,14 +513,15 @@ export const TopBar: React.FC = () => {
 
         <button
           onClick={() => setModal('mastering', true)}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-all border ${
+          className={`flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-semibold transition-all border ${
             project.mastering.enabled
               ? 'bg-[#F12C18]/18 border-[#F12C18] text-[#FF6454]'
               : 'bg-[#222228] border-[#32323B] text-[#F4F4F6] hover:bg-[#2B2B34]'
           }`}
         >
           <Sparkles size={13} />
-          <span className="hidden sm:inline">Masterizar</span>
+          <span className="hidden 2xl:inline">Masterizar</span>
+          <span className="hidden sm:inline 2xl:hidden">Master</span>
           {project.mastering.enabled && (
             <span className="w-1.5 h-1.5 rounded-full bg-[#F12C18]" />
           )}
@@ -547,7 +548,7 @@ export const TopBar: React.FC = () => {
 
         <button
           onClick={() => setModal('export', true)}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-bold bg-[#F12C18] hover:bg-[#FF3E29] text-white transition-colors shadow-sm"
+          className="flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-bold bg-[#F12C18] hover:bg-[#FF3E29] text-white transition-colors shadow-sm"
         >
           <Download size={13} />
           <span className="hidden sm:inline">Exportar</span>
