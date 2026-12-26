@@ -1,0 +1,144 @@
+import React, { useEffect, useRef } from 'react';
+import { useStudioStore } from '../../store/useStudioStore';
+import { audioEngine } from '../../audio/AudioEngine';
+import { getBeatsPerBar, snapBeat } from '../../utils/music';
+
+interface RulerProps {
+  totalBeats: number;
+  zoomX: number;
+}
+
+export const Ruler: React.FC<RulerProps> = ({ totalBeats, zoomX }) => {
+  const project = useStudioStore((s) => s.project);
+  const snapEnabled = useStudioStore((s) => s.snapEnabled);
+  const gridDivision = useStudioStore((s) => s.gridDivision);
+  const setLoop = useStudioStore((s) => s.setLoop);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const bpb = getBeatsPerBar(project.timeSignature);
+  const width = Math.max(800, totalBeats * zoomX);
+  const height = 34;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = '#18181C';
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.strokeStyle = '#2A2A30';
+    ctx.fillStyle = '#9A9AA6';
+    ctx.font = '600 10px "JetBrains Mono", monospace';
+
+    for (let b = 0; b <= totalBeats; b++) {
+      const x = Math.round(b * zoomX) + 0.5;
+      const isBar = Math.abs(b % bpb) < 0.001;
+      if (isBar) {
+        const barNum = Math.round(b / bpb) + 1;
+        ctx.strokeStyle = '#43434F';
+        ctx.beginPath();
+        ctx.moveTo(x, 12);
+        ctx.lineTo(x, height);
+        ctx.stroke();
+        ctx.fillStyle = '#D8D8E2';
+        ctx.fillText(String(barNum), x + 4, 24);
+      } else if (zoomX >= 22) {
+        ctx.strokeStyle = '#2A2A32';
+        ctx.beginPath();
+        ctx.moveTo(x, 24);
+        ctx.lineTo(x, height);
+        ctx.stroke();
+      }
+    }
+
+    // Bottom hairline
+    ctx.strokeStyle = '#2A2A30';
+    ctx.beginPath();
+    ctx.moveTo(0, height - 0.5);
+    ctx.lineTo(width, height - 0.5);
+    ctx.stroke();
+  }, [totalBeats, zoomX, bpb, width]);
+
+  const handleRulerMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).dataset.loopHandle) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const rawBeat = Math.max(0, x / zoomX);
+    const beat = snapBeat(rawBeat, gridDivision, snapEnabled);
+    audioEngine.seek(beat);
+  };
+
+  const startLoopDrag = (
+    e: React.PointerEvent<HTMLDivElement>,
+    mode: 'move' | 'start' | 'end'
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const startX = e.clientX;
+    const initStart = project.loopStartBeat;
+    const initEnd = project.loopEndBeat;
+    const len = initEnd - initStart;
+
+    const onMove = (ev: PointerEvent) => {
+      const dBeats = (ev.clientX - startX) / zoomX;
+      if (mode === 'move') {
+        const ns = snapBeat(Math.max(0, initStart + dBeats), gridDivision, snapEnabled);
+        setLoop(true, ns, ns + len);
+      } else if (mode === 'start') {
+        const ns = Math.min(initEnd - 1, snapBeat(Math.max(0, initStart + dBeats), gridDivision, snapEnabled));
+        setLoop(true, ns, initEnd);
+      } else {
+        const ne = Math.max(initStart + 1, snapBeat(initEnd + dBeats, gridDivision, snapEnabled));
+        setLoop(true, initStart, ne);
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const loopLeft = project.loopStartBeat * zoomX;
+  const loopWidth = Math.max(12, (project.loopEndBeat - project.loopStartBeat) * zoomX);
+
+  return (
+    <div
+      className="relative shrink-0 cursor-pointer select-none border-b border-[#2A2A30]"
+      style={{ width, height }}
+      onMouseDown={handleRulerMouseDown}
+    >
+      <canvas ref={canvasRef} width={width} height={height} className="block" />
+
+      {/* Draggable Loop Region Bar */}
+      <div
+        data-loop-handle="move"
+        onPointerDown={(e) => startLoopDrag(e, 'move')}
+        style={{ left: loopLeft, width: loopWidth }}
+        className={`absolute top-0 h-[12px] rounded-sm flex items-center justify-between cursor-grab active:cursor-grabbing transition-colors ${
+          project.loopEnabled
+            ? 'bg-[#F12C18]/75 border border-[#FF5E4E]'
+            : 'bg-[#3A3A44]/60 border border-[#4E4E5C]'
+        }`}
+        title="Región de Loop (arrastrá el cuerpo o los extremos)"
+      >
+        <div
+          data-loop-handle="start"
+          onPointerDown={(e) => startLoopDrag(e, 'start')}
+          className="w-2.5 h-full cursor-ew-resize hover:bg-white/30 rounded-l-sm"
+        />
+        <span className="text-[8px] font-bold text-white tracking-wider pointer-events-none select-none truncate px-1">
+          LOOP
+        </span>
+        <div
+          data-loop-handle="end"
+          onPointerDown={(e) => startLoopDrag(e, 'end')}
+          className="w-2.5 h-full cursor-ew-resize hover:bg-white/30 rounded-r-sm"
+        />
+      </div>
+    </div>
+  );
+};
