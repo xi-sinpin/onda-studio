@@ -239,8 +239,8 @@ export const TopBar: React.FC = () => {
             <SkipBack size={14} />
           </button>
           <button
-            onClick={() => (isPlaying ? audioEngine.pause() : audioEngine.play())}
-            title="Reproducir / Pausar (Espacio)"
+            onClick={() => audioEngine.handleSpaceToggle()}
+            title="Reproducir / Pausar / Parar grabación (Espacio)"
             className={`w-8 h-7 rounded flex items-center justify-center transition-colors ${
               isPlaying
                 ? 'bg-[#2E2E36] text-white'
@@ -251,14 +251,14 @@ export const TopBar: React.FC = () => {
           </button>
           <button
             onClick={() => audioEngine.stop()}
-            title="Detener"
+            title="Detener y volver al inicio (Enter / Home)"
             className="w-7 h-7 rounded flex items-center justify-center text-[#C4C4CE] hover:text-white hover:bg-[#26262D] transition-colors"
           >
             <Square size={12} fill="currentColor" />
           </button>
           <button
             onClick={() => audioEngine.toggleRecord()}
-            title="Grabar (R)"
+            title="Grabar (R) — sobrescribe lo de abajo en la pista"
             className={`w-7 h-7 rounded-full flex items-center justify-center transition-all ${
               isRecording
                 ? 'bg-[#F12C18] text-white animate-rec-pulse'
@@ -269,7 +269,7 @@ export const TopBar: React.FC = () => {
           </button>
           <button
             onClick={() => setLoop(!project.loopEnabled)}
-            title="Activar/Desactivar Loop"
+            title="Activar/Desactivar Loop (L)"
             className={`w-7 h-7 rounded flex items-center justify-center transition-colors ${
               project.loopEnabled
                 ? 'bg-[#F12C18]/20 text-[#FF5747] border border-[#F12C18]/40'
@@ -386,7 +386,7 @@ export const TopBar: React.FC = () => {
             <div className="flex items-center gap-0.5">
               <button
                 onClick={() => setMetronome(!project.metronomeEnabled)}
-                title="Activar/Desactivar Metrónomo"
+                title="Activar/Desactivar Metrónomo (K)"
                 className={`px-2 py-1 rounded text-[10px] font-bold flex items-center gap-1 transition-colors ${
                   project.metronomeEnabled
                     ? 'bg-[#F12C18] text-white'

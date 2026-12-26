@@ -25,6 +25,7 @@ import type {
   TrackType,
 } from '../types/studio';
 import { TRACK_COLORS, uid, clamp, snapBeat, secondsToBeats } from '../utils/music';
+import { applyClipOverwrite } from '../utils/clipOverwrite';
 import { audioBufferRegistry } from '../audio/AudioBufferRegistry';
 import { FX_PRESETS, createFxInstance } from '../audio/fx/fxCatalog';
 import { createDefaultDrumMachine } from '../audio/instruments/DrumEngine';
@@ -281,6 +282,7 @@ export interface StudioStore {
   showExportModal: boolean;
   showAddFxModal: boolean;
   showLatencyModal: boolean;
+  showShortcutsModal: boolean;
   toasts: ToastMessage[];
 
   // History
@@ -302,7 +304,8 @@ export interface StudioStore {
   updateMastering: (patch: Partial<MasteringSettings>) => void;
 
   // UI setters
-  setSelectedTrack: (id: string | null) => void;
+  setSelectedTrack: (id: string | null, keepClip?: boolean) => void;
+  selectAdjacentTrack: (delta: -1 | 1) => void;
   setSelectedClip: (id: string | null) => void;
   setSelectedPadIndex: (index: number) => void;
   setActiveDockTab: (tab: DockTab) => void;
@@ -322,9 +325,10 @@ export interface StudioStore {
 
   // Modals
   setModal: (
-    modal: 'addTrack' | 'mastering' | 'projects' | 'export' | 'addFx' | 'latency',
+    modal: 'addTrack' | 'mastering' | 'projects' | 'export' | 'addFx' | 'latency' | 'shortcuts',
     open: boolean
   ) => void;
+  closeAllModals: () => void;
   addToast: (message: string, kind?: ToastMessage['kind']) => void;
   removeToast: (id: string) => void;
 
@@ -358,6 +362,7 @@ export interface StudioStore {
 
   // Clips
   addClip: (clip: Clip) => void;
+  addClipsWithOverwrite: (clips: Clip[]) => void;
   updateClip: (clipId: string, patch: Partial<Clip>, recordHistory?: boolean) => void;
   realignClipLatency: (clipId: string, targetLatencyMs: number) => void;
   deleteClip: (clipId: string) => void;
@@ -421,6 +426,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   showExportModal: false,
   showAddFxModal: false,
   showLatencyModal: false,
+  showShortcutsModal: false,
   toasts: [],
 
   pushHistory: () => {
@@ -532,7 +538,25 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       },
     })),
 
-  setSelectedTrack: (selectedTrackId) => set({ selectedTrackId }),
+  setSelectedTrack: (selectedTrackId, keepClip = false) =>
+    set((s) => ({
+      selectedTrackId,
+      selectedClipId: keepClip ? s.selectedClipId : null,
+    })),
+
+  selectAdjacentTrack: (delta) =>
+    set((s) => {
+      const tracks = s.project.tracks;
+      if (tracks.length === 0) return { selectedTrackId: null, selectedClipId: null };
+      const idx = tracks.findIndex((t) => t.id === s.selectedTrackId);
+      const nextIdx =
+        idx < 0 ? 0 : clamp(idx + delta, 0, tracks.length - 1);
+      return {
+        selectedTrackId: tracks[nextIdx].id,
+        selectedClipId: null,
+      };
+    }),
+
   setSelectedClip: (selectedClipId) => set({ selectedClipId }),
   setSelectedPadIndex: (selectedPadIndex) => set({ selectedPadIndex }),
   setActiveDockTab: (activeDockTab) => set({ activeDockTab, dockCollapsed: false }),
@@ -574,7 +598,19 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     if (modal === 'export') set({ showExportModal: open });
     if (modal === 'addFx') set({ showAddFxModal: open });
     if (modal === 'latency') set({ showLatencyModal: open });
+    if (modal === 'shortcuts') set({ showShortcutsModal: open });
   },
+
+  closeAllModals: () =>
+    set({
+      showAddTrackModal: false,
+      showMasteringModal: false,
+      showProjectsModal: false,
+      showExportModal: false,
+      showAddFxModal: false,
+      showLatencyModal: false,
+      showShortcutsModal: false,
+    }),
 
   addToast: (message, kind = 'info') => {
     const id = uid('toast');
@@ -684,18 +720,25 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   },
 
   deleteTrack: (trackId) => {
+    const { project } = get();
+    const idx = project.tracks.findIndex((t) => t.id === trackId);
+    const target = idx >= 0 ? project.tracks[idx] : null;
+    if (!target) return;
     get().pushHistory();
     set((s) => {
       const tracks = s.project.tracks.filter((t) => t.id !== trackId);
       const clips = s.project.clips.filter((c) => c.trackId !== trackId);
       const nextSelected =
-        s.selectedTrackId === trackId ? tracks[0]?.id ?? null : s.selectedTrackId;
+        s.selectedTrackId === trackId
+          ? tracks[Math.min(idx, tracks.length - 1)]?.id ?? null
+          : s.selectedTrackId;
       return {
         project: { ...s.project, tracks, clips },
         selectedTrackId: nextSelected,
         selectedClipId: clips.some((c) => c.id === s.selectedClipId) ? s.selectedClipId : null,
       };
     });
+    get().addToast(`Pista "${target.name}" eliminada (Ctrl+Z para deshacer)`, 'info');
   },
 
   updateTrack: (trackId, patch, recordHistory = false) => {
@@ -970,6 +1013,20 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     }));
   },
 
+  addClipsWithOverwrite: (newClips) => {
+    if (newClips.length === 0) return;
+    get().pushHistory();
+    const last = newClips[newClips.length - 1];
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: applyClipOverwrite(s.project.clips, newClips, s.project.bpm),
+      },
+      selectedClipId: last.id,
+      selectedTrackId: last.trackId,
+    }));
+  },
+
   updateClip: (clipId, patch, recordHistory = false) => {
     if (recordHistory) get().pushHistory();
     set((s) => ({
@@ -1040,6 +1097,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       project: { ...s.project, clips: s.project.clips.filter((c) => c.id !== clipId) },
       selectedClipId: s.selectedClipId === clipId ? null : s.selectedClipId,
     }));
+    get().addToast('Clip eliminado (Ctrl+Z para deshacer)', 'info');
   },
 
   duplicateClip: (clipId) => {

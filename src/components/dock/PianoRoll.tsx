@@ -70,6 +70,28 @@ export const PianoRoll: React.FC<PianoRollProps> = ({ track, clip }) => {
     return audioEngine.subscribePlayhead(paint);
   }, [clip.startBeat, totalBeats, beatWidth]);
 
+  // Delete selected MIDI note before global Delete/Backspace removes clip or track
+  useEffect(() => {
+    if (!selectedNoteId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+      const target = e.target;
+      if (target instanceof HTMLElement) {
+        if (target.isContentEditable || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return;
+        if (target.tagName === 'INPUT') {
+          const t = ((target as HTMLInputElement).type || 'text').toLowerCase();
+          if (t !== 'range' && t !== 'checkbox' && t !== 'radio' && t !== 'button') return;
+        }
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      deleteMidiNote(clip.id, selectedNoteId);
+      setSelectedNoteId(null);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [selectedNoteId, clip.id, deleteMidiNote]);
+
   const isBlackKey = (midi: number) => [1, 3, 6, 8, 10].includes(midi % 12);
 
   const handleGridDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {

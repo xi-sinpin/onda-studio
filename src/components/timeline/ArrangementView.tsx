@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
+  Keyboard,
   Magnet,
   MousePointer2,
   Plus,
@@ -47,6 +48,8 @@ export const ArrangementView: React.FC = () => {
   const setModal = useStudioStore((s) => s.setModal);
   const addClip = useStudioStore((s) => s.addClip);
   const addTrack = useStudioStore((s) => s.addTrack);
+  const duplicateTrack = useStudioStore((s) => s.duplicateTrack);
+  const deleteTrack = useStudioStore((s) => s.deleteTrack);
   const updateClip = useStudioStore((s) => s.updateClip);
   const duplicateClip = useStudioStore((s) => s.duplicateClip);
   const deleteClip = useStudioStore((s) => s.deleteClip);
@@ -73,6 +76,18 @@ export const ArrangementView: React.FC = () => {
 
   const timelineWidth = Math.max(800, totalBeats * zoomX);
   const selectedClip = project.clips.find((c) => c.id === selectedClipId) || null;
+  const selectedTrack = project.tracks.find((t) => t.id === selectedTrackId) || null;
+
+  // Auto-scroll selected track header into view when navigating with Up/Down arrows
+  useEffect(() => {
+    if (!selectedTrackId || !headersScrollRef.current) return;
+    const el = headersScrollRef.current.querySelector(
+      `[data-track-header="${selectedTrackId}"]`
+    );
+    if (el instanceof HTMLElement) {
+      el.scrollIntoView({ block: 'nearest' });
+    }
+  }, [selectedTrackId]);
 
   // 60fps direct transform playhead movement + live recording clip preview
   useEffect(() => {
@@ -279,9 +294,15 @@ export const ArrangementView: React.FC = () => {
 
           <div className="h-4 w-px bg-[#2A2A30] mx-0.5" />
 
-          {/* Clip quick actions */}
-          {selectedClip && (
+          {/* Clip / Track quick actions */}
+          {selectedClip ? (
             <div className="hidden md:flex items-center gap-1.5">
+              <span
+                title="Clic en vacío o Esc para seleccionar solo la pista"
+                className="px-1.5 py-0.5 rounded bg-[#23232C] border border-[#343440] text-[10px] font-medium text-[#E0E0E8] max-w-[115px] truncate"
+              >
+                {selectedClip.name}
+              </span>
               <button
                 onClick={() => duplicateClip(selectedClip.id)}
                 title="Duplicar clip (Ctrl+D)"
@@ -315,11 +336,52 @@ export const ArrangementView: React.FC = () => {
                 </span>
               </div>
             </div>
+          ) : (
+            selectedTrack && (
+              <div className="hidden md:flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#22222B] border border-[#323240] text-[10.5px] font-semibold text-white max-w-[165px]">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: selectedTrack.color }}
+                  />
+                  <span className="truncate">Pista: {selectedTrack.name}</span>
+                </div>
+                <button
+                  onClick={() => {
+                    duplicateTrack(selectedTrack.id);
+                    addToast('Pista duplicada', 'info');
+                  }}
+                  title="Duplicar pista (Ctrl+D)"
+                  className="p-1 rounded text-[#B8B8C4] hover:text-white hover:bg-[#26262E]"
+                >
+                  <Copy size={12} />
+                </button>
+                <button
+                  onClick={() => deleteTrack(selectedTrack.id)}
+                  title="Eliminar pista (Supr)"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold text-[#FF8A7E] hover:text-white hover:bg-[#F12C18]/80 border border-[#F12C18]/35 transition-colors"
+                >
+                  <Trash2 size={11} /> Eliminar
+                </button>
+                <span className="hidden xl:inline text-[9.5px] text-[#7A7A86] pl-0.5">
+                  Supr: borrar · ↑↓: cambiar
+                </span>
+              </div>
+            )
           )}
         </div>
 
-        {/* Right: Import audio + Zoom */}
-        <div className="flex items-center gap-2">
+        {/* Right: Shortcuts + Import audio + Zoom */}
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setModal('shortcuts', true)}
+            title="Atajos de teclado (?)"
+            className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-[#222228] hover:bg-[#2C2C36] border border-[#2E2E36] text-[#D8D8E2] hover:text-white transition-colors"
+          >
+            <Keyboard size={12} />
+            <span className="hidden lg:inline">Atajos</span>
+          </button>
+
           <label className="cursor-pointer flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-[#222228] hover:bg-[#2C2C36] border border-[#2E2E36] text-[#D8D8E2] transition-colors">
             <Upload size={11} />
             <span className="hidden sm:inline">Importar Audio</span>
@@ -395,12 +457,13 @@ export const ArrangementView: React.FC = () => {
             onScroll={() => syncVerticalScroll('headers')}
             className="flex-1 overflow-y-auto overflow-x-hidden"
           >
-            {project.tracks.map((track) => (
+            {project.tracks.map((track, idx) => (
               <React.Fragment key={track.id}>
                 <TrackHeader
                   track={track}
                   height={trackHeight}
                   selected={track.id === selectedTrackId}
+                  index={idx}
                 />
                 {track.automation.visible && <AutomationLaneHeader track={track} height={56} />}
               </React.Fragment>
@@ -435,6 +498,7 @@ export const ArrangementView: React.FC = () => {
               {project.tracks.map((track) => {
                 const clips = project.clips.filter((c) => c.trackId === track.id);
                 const isDragOver = dragOverTrackId === track.id;
+                const isSelected = track.id === selectedTrackId;
                 return (
                   <React.Fragment key={track.id}>
                     <div
@@ -449,13 +513,12 @@ export const ArrangementView: React.FC = () => {
                       }}
                       onDragLeave={() => setDragOverTrackId(null)}
                       onDrop={(e) => handleFileDrop(e, track.id)}
-                      style={{ height: trackHeight }}
+                      style={{
+                        height: trackHeight,
+                        backgroundColor: !isDragOver && isSelected ? `${track.color}0E` : undefined,
+                      }}
                       className={`relative border-b border-[#2A2A30] transition-colors ${
-                        isDragOver
-                          ? 'bg-[#F12C18]/15'
-                          : track.id === selectedTrackId
-                            ? 'bg-white/[0.02]'
-                            : ''
+                        isDragOver ? 'bg-[#F12C18]/15' : ''
                       }`}
                     >
                       {clips.map((clip) => (
@@ -480,11 +543,11 @@ export const ArrangementView: React.FC = () => {
                             top: 4,
                             height: Math.max(36, trackHeight - 8),
                           }}
-                          className="absolute rounded-md border border-[#FF6B5B] bg-[#F12C18]/35 pointer-events-none z-20 overflow-hidden animate-pulse"
+                          className="absolute rounded-md border border-[#FF8577] bg-[#F12C18]/85 pointer-events-none z-20 overflow-hidden shadow-lg"
                         >
-                          <div className="h-[18px] px-1.5 bg-[#F12C18] text-[10px] font-bold text-white flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                            Grabando...
+                          <div className="h-[18px] px-1.5 bg-[#C81E0E] text-[10px] font-bold text-white flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                            Grabando (reemplazando)...
                           </div>
                         </div>
                       )}

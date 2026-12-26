@@ -8,11 +8,23 @@ import { ProjectManagerModal } from './components/modals/ProjectManagerModal';
 import { ExportModal } from './components/modals/ExportModal';
 import { AddFxModal } from './components/modals/AddFxModal';
 import { LatencyFixModal } from './components/modals/LatencyFixModal';
+import { ShortcutsModal } from './components/modals/ShortcutsModal';
 import { KEYBOARD_KEY_TO_SEMITONE } from './components/dock/VirtualInstrumentView';
 import { useStudioStore } from './store/useStudioStore';
 import { audioEngine } from './audio/AudioEngine';
 import { saveProject } from './storage/projectDb';
-import { snapBeat } from './utils/music';
+import { getBeatsPerBar, snapBeat } from './utils/music';
+
+const NON_TEXT_INPUT_TYPES = new Set([
+  'range',
+  'checkbox',
+  'radio',
+  'button',
+  'submit',
+  'reset',
+  'color',
+  'file',
+]);
 
 function App() {
   const countInRemaining = useStudioStore((s) => s.countInRemaining);
@@ -23,19 +35,85 @@ function App() {
   useEffect(() => {
     const heldKeys = new Map<string, number>();
 
-    const isEditable = (target: EventTarget | null) => {
+    const isTextEditable = (target: EventTarget | null) => {
       if (!(target instanceof HTMLElement)) return false;
+      if (target.isContentEditable) return true;
       const tag = target.tagName;
-      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+      if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+      if (tag === 'INPUT') {
+        const inputType = ((target as HTMLInputElement).type || 'text').toLowerCase();
+        return !NON_TEXT_INPUT_TYPES.has(inputType);
+      }
+      return false;
+    };
+
+    const blurActiveButtonOrSlider = () => {
+      const active = document.activeElement;
+      if (active instanceof HTMLButtonElement) {
+        active.blur();
+      } else if (active instanceof HTMLInputElement && active.type === 'range') {
+        active.blur();
+      }
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditable(e.target)) return;
       const store = useStudioStore.getState();
+
+      // Always allow Escape to close modals first
+      const hasOpenModal =
+        store.showAddTrackModal ||
+        store.showMasteringModal ||
+        store.showProjectsModal ||
+        store.showExportModal ||
+        store.showAddFxModal ||
+        store.showLatencyModal ||
+        store.showShortcutsModal;
+
+      if (e.key === 'Escape') {
+        if (hasOpenModal) {
+          e.preventDefault();
+          store.closeAllModals();
+          return;
+        }
+        if (isTextEditable(e.target)) return;
+        if (store.toolMode === 'slice') {
+          e.preventDefault();
+          store.setToolMode('select');
+          return;
+        }
+        if (store.selectedClipId) {
+          e.preventDefault();
+          store.setSelectedClip(null);
+          return;
+        }
+        return;
+      }
+
+      if (isTextEditable(e.target)) return;
+
+      // Shortcuts help modal toggle (? or F1)
+      if (e.key === '?' || e.key === 'F1') {
+        e.preventDefault();
+        store.setModal('shortcuts', !store.showShortcutsModal);
+        return;
+      }
+
+      // Space toggles Play / Pause / Stop recording (also allowed in Mastering modal)
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (e.repeat) return;
+        blurActiveButtonOrSlider();
+        audioEngine.handleSpaceToggle();
+        return;
+      }
+
+      // Block destructive / timeline shortcuts while a modal is open
+      if (hasOpenModal) return;
+
+      const lower = e.key.toLowerCase();
 
       // Ctrl/Cmd shortcuts
       if (e.ctrlKey || e.metaKey) {
-        const lower = e.key.toLowerCase();
         if (lower === 'z' && !e.shiftKey) {
           e.preventDefault();
           store.undo();
@@ -53,53 +131,182 @@ function App() {
             .catch(() => store.addToast('Error al guardar', 'error'));
           return;
         }
-        if (lower === 'd' && store.selectedClipId) {
+        if (lower === 'd') {
           e.preventDefault();
-          store.duplicateClip(store.selectedClipId);
+          if (store.selectedClipId) {
+            store.duplicateClip(store.selectedClipId);
+          } else if (store.selectedTrackId) {
+            store.duplicateTrack(store.selectedTrackId);
+            store.addToast('Pista duplicada', 'info');
+          }
           return;
         }
         return;
       }
 
-      if (e.code === 'Space') {
-        e.preventDefault();
-        if (store.isPlaying) audioEngine.pause();
-        else audioEngine.play();
-        return;
-      }
-
+      // Track & Clip deletion (Delete / Backspace)
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (store.selectedClipId) {
-          e.preventDefault();
+        e.preventDefault();
+        if (e.shiftKey && store.selectedTrackId) {
+          store.deleteTrack(store.selectedTrackId);
+        } else if (store.selectedClipId) {
           store.deleteClip(store.selectedClipId);
+        } else if (store.selectedTrackId) {
+          store.deleteTrack(store.selectedTrackId);
         }
         return;
       }
 
-      const lower = e.key.toLowerCase();
-      if (lower === 's' && store.selectedClipId && !e.repeat && store.activeDockTab !== 'instrument') {
-        const beat = snapBeat(
-          audioEngine.getCurrentBeat(),
-          store.gridDivision,
-          store.snapEnabled
-        );
-        store.sliceClipAtBeat(store.selectedClipId, beat);
+      // Track navigation (Up / Down)
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        store.selectAdjacentTrack(e.key === 'ArrowUp' ? -1 : 1);
         return;
       }
 
-      if (lower === 'r' && !e.repeat && store.activeDockTab !== 'instrument') {
-        audioEngine.toggleRecord();
+      // Playhead stepping (Left / Right)
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        const bpb = getBeatsPerBar(store.project.timeSignature);
+        const step = e.shiftKey ? 1 : bpb;
+        const delta = e.key === 'ArrowRight' ? step : -step;
+        audioEngine.seek(Math.max(0, audioEngine.getCurrentBeat() + delta));
         return;
       }
 
-      // Live QWERTY playing when on instrument/sampler track
-      if (!e.repeat && lower in KEYBOARD_KEY_TO_SEMITONE && store.selectedTrackId) {
-        const tr = store.project.tracks.find((t) => t.id === store.selectedTrackId);
-        if (tr && (tr.type === 'instrument' || tr.type === 'sampler')) {
-          const midi = tr.type === 'sampler' ? 36 + (KEYBOARD_KEY_TO_SEMITONE[lower] % 16) : 60 + KEYBOARD_KEY_TO_SEMITONE[lower];
-          heldKeys.set(lower, midi);
-          audioEngine.triggerLiveNoteOn(tr.id, midi, 0.85);
+      // Stop and return to 1.1.1 (Home or Enter when focus is not on a button/link)
+      if (
+        e.key === 'Home' ||
+        (e.key === 'Enter' &&
+          !(document.activeElement instanceof HTMLButtonElement) &&
+          !(document.activeElement instanceof HTMLAnchorElement))
+      ) {
+        e.preventDefault();
+        audioEngine.stop();
+        return;
+      }
+
+      // Shift shortcuts (always available, even inside Instrument/Sampler tabs)
+      if (e.shiftKey && !e.altKey) {
+        if (lower === 's' && store.selectedTrackId) {
+          e.preventDefault();
+          store.toggleSolo(store.selectedTrackId);
+          return;
         }
+        if (lower === 'r' && store.selectedTrackId) {
+          e.preventDefault();
+          store.toggleArm(store.selectedTrackId);
+          return;
+        }
+        if (lower === 'm' && store.selectedTrackId) {
+          e.preventDefault();
+          const tr = store.project.tracks.find((t) => t.id === store.selectedTrackId);
+          if (tr && !tr.monitor) {
+            audioEngine.ensureMicrophone();
+          }
+          store.toggleMonitor(store.selectedTrackId);
+          return;
+        }
+        if (lower === 'n') {
+          e.preventDefault();
+          store.setModal('addTrack', true);
+          return;
+        }
+      }
+
+      // Determine whether musical QWERTY keyboard mode is active
+      const selectedTrack = store.selectedTrackId
+        ? store.project.tracks.find((t) => t.id === store.selectedTrackId)
+        : undefined;
+      const isPianoKeyboardActive =
+        !store.dockCollapsed &&
+        (store.activeDockTab === 'instrument' || store.activeDockTab === 'sampler') &&
+        Boolean(selectedTrack && (selectedTrack.type === 'instrument' || selectedTrack.type === 'sampler'));
+
+      // Live QWERTY playing ONLY when Instrument/Sampler dock tab is open and no modifiers pressed
+      if (
+        isPianoKeyboardActive &&
+        selectedTrack &&
+        !e.repeat &&
+        !e.shiftKey &&
+        !e.altKey &&
+        lower in KEYBOARD_KEY_TO_SEMITONE
+      ) {
+        const midi =
+          selectedTrack.type === 'sampler'
+            ? 36 + (KEYBOARD_KEY_TO_SEMITONE[lower] % 16)
+            : 60 + KEYBOARD_KEY_TO_SEMITONE[lower];
+        heldKeys.set(lower, midi);
+        audioEngine.triggerLiveNoteOn(selectedTrack.id, midi, 0.85);
+        return;
+      }
+
+      if (e.altKey || e.shiftKey) return;
+
+      // Single-key DAW shortcuts (active outside Instrument/Sampler QWERTY mode)
+      if (!e.repeat) {
+        if (lower === 'r') {
+          audioEngine.toggleRecord();
+          return;
+        }
+        if (lower === 'l') {
+          const next = !store.project.loopEnabled;
+          store.setLoop(next);
+          store.addToast(next ? 'Loop activado' : 'Loop desactivado', 'info');
+          return;
+        }
+        if (lower === 'k') {
+          const next = !store.project.metronomeEnabled;
+          store.setMetronome(next);
+          store.addToast(next ? 'Metrónomo activado' : 'Metrónomo desactivado', 'info');
+          return;
+        }
+        if (lower === 'm' && store.selectedTrackId) {
+          store.toggleMute(store.selectedTrackId);
+          return;
+        }
+        if (lower === 'a' && store.selectedTrackId) {
+          store.toggleArm(store.selectedTrackId);
+          return;
+        }
+        if (lower === 'i' && store.selectedTrackId) {
+          const tr = store.project.tracks.find((t) => t.id === store.selectedTrackId);
+          if (tr && !tr.monitor) {
+            audioEngine.ensureMicrophone();
+          }
+          store.toggleMonitor(store.selectedTrackId);
+          return;
+        }
+        if (lower === 's') {
+          if (store.selectedClipId) {
+            const beat = snapBeat(
+              audioEngine.getCurrentBeat(),
+              store.gridDivision,
+              store.snapEnabled
+            );
+            store.sliceClipAtBeat(store.selectedClipId, beat);
+          } else {
+            store.setToolMode(store.toolMode === 'slice' ? 'select' : 'slice');
+          }
+          return;
+        }
+        if (lower === 'n') {
+          const next = !store.snapEnabled;
+          store.setSnapEnabled(next);
+          store.addToast(next ? 'Snap activado' : 'Snap desactivado', 'info');
+          return;
+        }
+      }
+
+      if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        store.setZoomX(store.zoomX + 10);
+        return;
+      }
+      if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        store.setZoomX(store.zoomX - 10);
+        return;
       }
     };
 
@@ -134,6 +341,7 @@ function App() {
       <ExportModal />
       <AddFxModal />
       <LatencyFixModal />
+      <ShortcutsModal />
 
       {/* Count-in visual overlay */}
       {countInRemaining > 0 && (

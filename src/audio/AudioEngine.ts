@@ -120,7 +120,7 @@ class AudioEngineImpl {
   private playStartCtxTime = 0;
   private playStartBeat = 0;
   private lastScheduledBeat = -0.001;
-  private scheduledSources = new Set<AudioNode>();
+  private scheduledSources = new Map<AudioNode, string>();
   private liveNoteStops = new Map<string, () => void>();
   private liveSamplerVoices = new Map<string, ActiveSamplerVoice>();
   private lastCountInBeat = -1;
@@ -648,6 +648,42 @@ class AudioEngineImpl {
     }
   }
 
+  handleSpaceToggle(): void {
+    if (this.countInTimer !== null) {
+      window.clearInterval(this.countInTimer);
+      this.countInTimer = null;
+      useStudioStore.getState().setCountInRemaining(0);
+      useStudioStore.getState().addToast('Cuenta regresiva cancelada', 'info');
+      return;
+    }
+    if (this.isRecording) {
+      this.stopRecording();
+      this.pause();
+      return;
+    }
+    if (this.isPlaying) {
+      this.pause();
+    } else {
+      this.play();
+    }
+  }
+
+  private stopScheduledForTracks(trackIds: string[]): void {
+    const idSet = new Set(trackIds);
+    for (const [node, tId] of this.scheduledSources.entries()) {
+      if (!idSet.has(tId)) continue;
+      try {
+        if ('stop' in node && typeof (node as AudioScheduledSourceNode).stop === 'function') {
+          (node as AudioScheduledSourceNode).stop();
+        }
+        node.disconnect();
+      } catch {
+        // already stopped
+      }
+      this.scheduledSources.delete(node);
+    }
+  }
+
   private stopScheduledOnly(): void {
     if (this.schedulerTimer !== null) {
       window.clearInterval(this.schedulerTimer);
@@ -657,7 +693,7 @@ class AudioEngineImpl {
       cancelAnimationFrame(this.playheadRaf);
       this.playheadRaf = null;
     }
-    this.scheduledSources.forEach((node) => {
+    for (const node of this.scheduledSources.keys()) {
       try {
         if ('stop' in node && typeof (node as AudioScheduledSourceNode).stop === 'function') {
           (node as AudioScheduledSourceNode).stop();
@@ -666,7 +702,7 @@ class AudioEngineImpl {
       } catch {
         // already stopped
       }
-    });
+    }
     this.scheduledSources.clear();
   }
 
@@ -776,6 +812,7 @@ class AudioEngineImpl {
       }
 
       if (!audible) continue;
+      if (this.isRecording && this.recTrackIds.includes(track.id)) continue;
 
       const trackClips = proj.clips.filter((c) => c.trackId === track.id);
       for (const clip of trackClips) {
@@ -946,7 +983,7 @@ class AudioEngineImpl {
     src.start(t0, safeOffset, playLen);
 
     if (!isOffline) {
-      this.scheduledSources.add(src);
+      this.scheduledSources.set(src, clip.trackId);
       src.onended = () => {
         this.scheduledSources.delete(src);
         try {
@@ -1109,10 +1146,21 @@ class AudioEngineImpl {
       return;
     }
     const store = useStudioStore.getState();
-    const armedTracks = store.project.tracks.filter((t) => t.armed);
+    let armedTracks = store.project.tracks.filter((t) => t.armed);
     if (armedTracks.length === 0) {
-      store.addToast('Armá (botón R) al menos una pista para grabar.', 'warning');
-      return;
+      const isRecordable = (t: Track) =>
+        t.type === 'voice' || t.type === 'guitar' || t.type === 'bass';
+      const selected = store.project.tracks.find(
+        (t) => t.id === store.selectedTrackId && isRecordable(t)
+      );
+      const fallback = selected || store.project.tracks.find(isRecordable);
+      if (!fallback) {
+        store.addToast('Creá y armá (botón R) una pista de audio para grabar.', 'warning');
+        return;
+      }
+      store.toggleArm(fallback.id);
+      store.addToast(`Pista "${fallback.name}" armada automáticamente`, 'info');
+      armedTracks = [fallback];
     }
     const stream = await this.ensureMicrophone();
     if (!stream || !this.ctx || !this.micSource) return;
@@ -1215,6 +1263,7 @@ class AudioEngineImpl {
     this.recChunksR = [];
     this.recTotalSamples = 0;
     this.recTrackIds = trackIds;
+    this.stopScheduledForTracks(trackIds);
 
     if (this.isPlaying) {
       this.recStartBeat = this.getCurrentBeat();
@@ -1282,7 +1331,7 @@ class AudioEngineImpl {
 
     this.isRecording = true;
     store.setIsRecording(true);
-    store.addToast('Grabando...', 'info');
+    store.addToast('Grabando (sobrescribe lo de abajo)...', 'info');
   }
 
   stopRecording(): void {
@@ -1343,10 +1392,11 @@ class AudioEngineImpl {
         durBeats = secondsToBeats(ab.duration, bpm);
       }
 
+      const createdClips: Clip[] = [];
       for (const trackId of trackIds) {
         const track = useStudioStore.getState().project.tracks.find((t) => t.id === trackId);
         if (!track) continue;
-        const clip: Clip = {
+        createdClips.push({
           id: uid('clip'),
           trackId,
           name: `Toma ${new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}`,
@@ -1360,17 +1410,18 @@ class AudioEngineImpl {
           fadeOutSec: 0.01,
           audioBufferId: bufferId,
           appliedLatencyMs: latencyMs,
-        };
-        store.addClip(clip);
+        });
       }
+
+      useStudioStore.getState().addClipsWithOverwrite(createdClips);
 
       if (latencyMs !== 0) {
         store.addToast(
-          `Toma guardada y alineada (${latencyMs > 0 ? '-' : '+'}${Math.abs(latencyMs)} ms compensados)`,
+          `Toma guardada y alineada (${latencyMs > 0 ? '-' : '+'}${Math.abs(latencyMs)} ms · Ctrl+Z para deshacer)`,
           'success'
         );
       } else {
-        store.addToast('Toma guardada en la línea de tiempo', 'success');
+        store.addToast('Toma guardada (lo de abajo fue reemplazado · Ctrl+Z para deshacer)', 'success');
       }
     }, 90);
   }

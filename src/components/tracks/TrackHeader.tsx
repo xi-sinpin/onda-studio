@@ -41,9 +41,10 @@ interface TrackHeaderProps {
   track: Track;
   height: number;
   selected: boolean;
+  index?: number;
 }
 
-export const TrackHeader: React.FC<TrackHeaderProps> = ({ track, height, selected }) => {
+export const TrackHeader: React.FC<TrackHeaderProps> = ({ track, height, selected, index }) => {
   const setSelectedTrack = useStudioStore((s) => s.setSelectedTrack);
   const updateTrack = useStudioStore((s) => s.updateTrack);
   const toggleMute = useStudioStore((s) => s.toggleMute);
@@ -83,31 +84,59 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({ track, height, selecte
 
   return (
     <div
+      data-track-header={track.id}
       onClick={() => setSelectedTrack(track.id)}
-      style={{ height }}
-      className={`relative flex border-b border-[#2A2A30] select-none transition-colors ${
-        selected ? 'bg-[#23232A]' : 'bg-[#1A1A1E] hover:bg-[#1F1F25]'
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setSelectedTrack(track.id);
+        setMenuOpen(true);
+      }}
+      style={{
+        height,
+        backgroundImage: selected
+          ? `linear-gradient(90deg, ${track.color}28 0%, transparent 48%)`
+          : undefined,
+      }}
+      className={`group relative flex border-b border-[#2A2A30] select-none transition-colors cursor-pointer ${
+        selected
+          ? 'bg-[#252530] ring-1 ring-inset ring-white/25'
+          : 'bg-[#1A1A1E] hover:bg-[#1F1F25]'
       }`}
     >
       {/* Left color strip (clickable to cycle color) */}
       <button
         onClick={cycleColor}
         title="Cambiar color de pista"
-        style={{ backgroundColor: track.color }}
-        className="w-1.5 shrink-0 h-full hover:brightness-125 transition-all"
+        style={{
+          backgroundColor: track.color,
+          boxShadow: selected ? `0 0 10px ${track.color}99` : undefined,
+        }}
+        className={`shrink-0 h-full hover:brightness-125 transition-all ${
+          selected ? 'w-2' : 'w-1.5'
+        }`}
       />
 
       <div className="flex-1 min-w-0 px-2 py-1.5 flex flex-col justify-between">
         {/* Top Row: Icon, Name, Buttons, Menu */}
-        <div className="flex items-center gap-1.5 min-w-0">
-          <div
-            style={{ color: track.color }}
-            className="w-6 h-6 rounded bg-[#141418] border border-[#2A2A30] flex items-center justify-center shrink-0"
-          >
-            {getTrackIcon(track.type, 13)}
+        <div className="flex items-center gap-1 min-w-0">
+          <div className="relative shrink-0">
+            <div
+              style={{ color: track.color }}
+              className={`w-6 h-6 rounded bg-[#141418] border flex items-center justify-center ${
+                selected ? 'border-white/30' : 'border-[#2A2A30]'
+              }`}
+            >
+              {getTrackIcon(track.type, 13)}
+            </div>
+            {index !== undefined && (
+              <span className="absolute -top-1 -left-1 px-0.5 min-w-[12px] h-[12px] rounded-sm bg-[#121214] border border-[#2F2F38] text-[7.5px] font-mono font-bold text-[#B8B8C4] flex items-center justify-center leading-none">
+                {index + 1}
+              </span>
+            )}
           </div>
 
-          <div className="flex-1 min-w-0">
+          <div className="flex-1 min-w-0 pl-0.5">
             {editing ? (
               <input
                 autoFocus
@@ -131,7 +160,7 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({ track, height, selecte
                   setNameDraft(track.name);
                   setEditing(true);
                 }}
-                title={`${track.name} (doble clic para renombrar)`}
+                title={`${track.name} (doble clic para renombrar · clic derecho para opciones)`}
                 className="text-[11.5px] font-semibold text-[#F4F4F6] truncate leading-tight"
               >
                 {track.name}
@@ -160,6 +189,20 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({ track, height, selecte
             </button>
           )}
 
+          {/* Quick Delete button (visible on hover or when selected) */}
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              deleteTrack(track.id);
+            }}
+            title="Eliminar pista (Supr)"
+            className={`p-0.5 rounded text-[#8E8E9A] hover:text-[#FF6454] hover:bg-[#F12C18]/15 transition-opacity shrink-0 ${
+              selected ? 'opacity-75 hover:opacity-100' : 'opacity-0 group-hover:opacity-100'
+            }`}
+          >
+            <Trash2 size={12} />
+          </button>
+
           {/* Track menu */}
           <div className="relative shrink-0">
             <button
@@ -168,7 +211,7 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({ track, height, selecte
                 setMenuOpen((v) => !v);
               }}
               className="p-0.5 rounded text-[#7A7A86] hover:text-white hover:bg-[#2E2E36]"
-              title="Opciones de pista"
+              title="Opciones de pista (clic derecho)"
             >
               <MoreVertical size={13} />
             </button>
@@ -176,25 +219,41 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({ track, height, selecte
               <div
                 onClick={(e) => e.stopPropagation()}
                 onMouseLeave={() => setMenuOpen(false)}
-                className="absolute right-0 top-full mt-1 w-36 bg-[#1F1F25] border border-[#34343E] rounded-md shadow-xl py-1 z-40"
+                className="absolute right-0 top-full mt-1 w-40 bg-[#1F1F25] border border-[#34343E] rounded-md shadow-xl py-1 z-40"
               >
+                <button
+                  onClick={() => {
+                    setNameDraft(track.name);
+                    setEditing(true);
+                    setMenuOpen(false);
+                  }}
+                  className="w-full flex items-center justify-between px-2.5 py-1.5 text-[11px] text-[#E0E0E8] hover:bg-[#2B2B34]"
+                >
+                  <span>Renombrar pista</span>
+                </button>
                 <button
                   onClick={() => {
                     duplicateTrack(track.id);
                     setMenuOpen(false);
                   }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] text-[#E0E0E8] hover:bg-[#2B2B34]"
+                  className="w-full flex items-center justify-between px-2.5 py-1.5 text-[11px] text-[#E0E0E8] hover:bg-[#2B2B34]"
                 >
-                  <Copy size={12} /> Duplicar pista
+                  <span className="flex items-center gap-2">
+                    <Copy size={12} /> Duplicar pista
+                  </span>
+                  <span className="text-[9px] font-mono text-[#7A7A86]">^D</span>
                 </button>
                 <button
                   onClick={() => {
                     deleteTrack(track.id);
                     setMenuOpen(false);
                   }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[11px] text-[#FF6454] hover:bg-[#F12C18]/15"
+                  className="w-full flex items-center justify-between px-2.5 py-1.5 text-[11px] text-[#FF6454] hover:bg-[#F12C18]/15"
                 >
-                  <Trash2 size={12} /> Eliminar pista
+                  <span className="flex items-center gap-2">
+                    <Trash2 size={12} /> Eliminar pista
+                  </span>
+                  <span className="text-[9px] font-mono opacity-80">Supr</span>
                 </button>
               </div>
             )}
@@ -209,7 +268,7 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({ track, height, selecte
                 e.stopPropagation();
                 toggleMute(track.id);
               }}
-              title="Mute (Silenciar)"
+              title="Mute — Silenciar pista (M)"
               className={`w-5 h-5 rounded text-[10px] font-bold transition-colors ${
                 track.muted
                   ? 'bg-[#F59E0B] text-[#121214]'
@@ -223,7 +282,7 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({ track, height, selecte
                 e.stopPropagation();
                 toggleSolo(track.id);
               }}
-              title="Solo"
+              title="Solo (Shift+S)"
               className={`w-5 h-5 rounded text-[10px] font-bold transition-colors ${
                 track.solo
                   ? 'bg-[#3B82F6] text-white'
@@ -237,7 +296,7 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({ track, height, selecte
                 e.stopPropagation();
                 toggleArm(track.id);
               }}
-              title="Armar para grabación"
+              title="Armar para grabación (A / Shift+R)"
               className={`w-5 h-5 rounded text-[10px] font-bold transition-colors ${
                 track.armed
                   ? 'bg-[#F12C18] text-white'
@@ -248,7 +307,7 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({ track, height, selecte
             </button>
             <button
               onClick={handleMonitor}
-              title="Monitoreo de entrada en vivo"
+              title="Monitoreo de entrada en vivo (I / Shift+M)"
               className={`w-5 h-5 rounded flex items-center justify-center transition-colors ${
                 track.monitor
                   ? 'bg-[#10B981] text-[#121214]'
