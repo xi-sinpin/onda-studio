@@ -296,7 +296,7 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({ track, height, selecte
                 e.stopPropagation();
                 toggleArm(track.id);
               }}
-              title="Armar para grabación (A / Shift+R)"
+              title="Armar solo esta pista para grabar (A / Shift+R)"
               className={`w-5 h-5 rounded text-[10px] font-bold transition-colors ${
                 track.armed
                   ? 'bg-[#F12C18] text-white'

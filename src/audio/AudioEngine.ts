@@ -1146,22 +1146,30 @@ class AudioEngineImpl {
       return;
     }
     const store = useStudioStore.getState();
-    let armedTracks = store.project.tracks.filter((t) => t.armed);
-    if (armedTracks.length === 0) {
-      const isRecordable = (t: Track) =>
-        t.type === 'voice' || t.type === 'guitar' || t.type === 'bass';
-      const selected = store.project.tracks.find(
-        (t) => t.id === store.selectedTrackId && isRecordable(t)
-      );
-      const fallback = selected || store.project.tracks.find(isRecordable);
-      if (!fallback) {
-        store.addToast('Creá y armá (botón R) una pista de audio para grabar.', 'warning');
-        return;
-      }
-      store.toggleArm(fallback.id);
-      store.addToast(`Pista "${fallback.name}" armada automáticamente`, 'info');
-      armedTracks = [fallback];
+    const isRecordable = (t: Track) =>
+      t.type === 'voice' || t.type === 'guitar' || t.type === 'bass';
+    const selectedArmed = store.project.tracks.find(
+      (t) => t.id === store.selectedTrackId && t.armed
+    );
+    const firstArmed = store.project.tracks.find((t) => t.armed);
+    const selectedRecordable = store.project.tracks.find(
+      (t) => t.id === store.selectedTrackId && isRecordable(t)
+    );
+
+    const targetTrack = selectedArmed || firstArmed || selectedRecordable || null;
+    if (!targetTrack) {
+      store.addToast('Seleccioná o armá (botón R) la pista donde querés grabar.', 'warning');
+      return;
     }
+
+    const armedCount = store.project.tracks.filter((t) => t.armed).length;
+    if (!targetTrack.armed) {
+      store.setArmedTrack(targetTrack.id);
+      store.addToast(`Pista "${targetTrack.name}" armada para grabar`, 'info');
+    } else if (armedCount > 1) {
+      store.setArmedTrack(targetTrack.id);
+    }
+
     const stream = await this.ensureMicrophone();
     if (!stream || !this.ctx || !this.micSource) return;
 
@@ -1190,7 +1198,7 @@ class AudioEngineImpl {
             this.countInTimer = null;
           }
           useStudioStore.getState().setCountInRemaining(0);
-          this.beginActualRecording(armedTracks.map((t) => t.id));
+          this.beginActualRecording([targetTrack.id]);
         } else {
           const isDownbeat = remaining % bpb === 0;
           this.playMetronomeClick(
@@ -1204,7 +1212,7 @@ class AudioEngineImpl {
       }, beatMs);
       void this.lastCountInBeat;
     } else {
-      await this.beginActualRecording(armedTracks.map((t) => t.id));
+      await this.beginActualRecording([targetTrack.id]);
     }
   }
 
@@ -1415,13 +1423,22 @@ class AudioEngineImpl {
 
       useStudioStore.getState().addClipsWithOverwrite(createdClips);
 
+      const savedTrackName =
+        createdClips.length > 0
+          ? useStudioStore.getState().project.tracks.find((t) => t.id === createdClips[0].trackId)?.name ??
+            'la pista'
+          : 'la pista';
+
       if (latencyMs !== 0) {
         store.addToast(
-          `Toma guardada y alineada (${latencyMs > 0 ? '-' : '+'}${Math.abs(latencyMs)} ms · Ctrl+Z para deshacer)`,
+          `Toma guardada en "${savedTrackName}" (${latencyMs > 0 ? '-' : '+'}${Math.abs(latencyMs)} ms · Ctrl+Z para deshacer)`,
           'success'
         );
       } else {
-        store.addToast('Toma guardada (lo de abajo fue reemplazado · Ctrl+Z para deshacer)', 'success');
+        store.addToast(
+          `Toma guardada en "${savedTrackName}" (solo se reemplazó esta pista · Ctrl+Z para deshacer)`,
+          'success'
+        );
       }
     }, 90);
   }

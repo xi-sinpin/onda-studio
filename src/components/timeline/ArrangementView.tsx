@@ -156,7 +156,7 @@ export const ArrangementView: React.FC = () => {
 
         let trackId = targetTrackId;
         if (!trackId) {
-          const newTrack = addTrack('voice', file.name.replace(/\.[^.]+$/, ''));
+          const newTrack = addTrack('voice', file.name.replace(/\.[^.]+$/, ''), { autoArm: false });
           trackId = newTrack.id;
         }
         const durBeats = Math.max(0.5, secondsToBeats(audioBuf.duration, project.bpm));
@@ -196,7 +196,7 @@ export const ArrangementView: React.FC = () => {
       let trackId = selectedTrackId;
       const selTrack = project.tracks.find((t) => t.id === trackId);
       if (!selTrack || !['voice', 'guitar', 'bass'].includes(selTrack.type)) {
-        trackId = addTrack('voice', file.name.replace(/\.[^.]+$/, '')).id;
+        trackId = addTrack('voice', file.name.replace(/\.[^.]+$/, ''), { autoArm: false }).id;
       }
       addClip({
         id: uid('clip'),
@@ -531,7 +531,7 @@ export const ArrangementView: React.FC = () => {
                           selected={clip.id === selectedClipId}
                         />
                       ))}
-                      {isRecording && track.armed && (
+                      {isRecording && audioEngine.getRecordingState().trackIds.includes(track.id) && (
                         <div
                           ref={(el) => {
                             if (el) recPreviewRefs.current.set(track.id, el);

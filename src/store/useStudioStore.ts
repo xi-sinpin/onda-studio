@@ -99,7 +99,7 @@ export function createTrackFactory(
     pan: 0,
     muted: false,
     solo: false,
-    armed: type === 'voice',
+    armed: false,
     monitor: false,
     fxPresetName,
     fxChain,
@@ -237,13 +237,14 @@ export interface StudioStore {
   removeToast: (id: string) => void;
 
   // Tracks
-  addTrack: (type: TrackType, name?: string) => Track;
+  addTrack: (type: TrackType, name?: string, options?: { autoArm?: boolean }) => Track;
   duplicateTrack: (trackId: string) => void;
   deleteTrack: (trackId: string) => void;
   updateTrack: (trackId: string, patch: Partial<Track>, recordHistory?: boolean) => void;
   toggleMute: (trackId: string) => void;
   toggleSolo: (trackId: string) => void;
   toggleArm: (trackId: string) => void;
+  setArmedTrack: (trackId: string | null) => void;
   toggleMonitor: (trackId: string) => void;
 
   // FX & PitchTune
@@ -542,7 +543,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
 
   removeToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 
-  addTrack: (type, name) => {
+  addTrack: (type, name, options) => {
     get().pushHistory();
     const { project } = get();
     const tr = createTrackFactory(
@@ -553,6 +554,13 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       project.scale,
       false
     );
+    const shouldArm =
+      options?.autoArm ?? (type === 'voice' || type === 'guitar' || type === 'bass');
+    tr.armed = shouldArm;
+    const baseTracks = shouldArm
+      ? project.tracks.map((t) => (t.armed ? { ...t, armed: false } : t))
+      : project.tracks;
+
     const newClips = [...project.clips];
     let selectedClipId = get().selectedClipId;
     if (type === 'drums') {
@@ -601,7 +609,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
             : 'fx';
 
     set({
-      project: { ...project, tracks: [...project.tracks, tr], clips: newClips },
+      project: { ...project, tracks: [...baseTracks, tr], clips: newClips },
       selectedTrackId: tr.id,
       selectedClipId,
       activeDockTab: nextTab,
@@ -618,6 +626,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     const copy: Track = JSON.parse(JSON.stringify(src));
     copy.id = uid('trk');
     copy.name = `${src.name} (Copia)`;
+    copy.armed = false;
     copy.fxChain = copy.fxChain.map((f) => ({ ...f, id: uid('fx') }));
 
     const copiedClips: Clip[] = project.clips
@@ -692,12 +701,29 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     })),
 
   toggleArm: (trackId) =>
+    set((s) => {
+      const target = s.project.tracks.find((t) => t.id === trackId);
+      if (!target) return {};
+      const nextArmed = !target.armed;
+      return {
+        project: {
+          ...s.project,
+          tracks: s.project.tracks.map((t) => ({
+            ...t,
+            armed: nextArmed ? t.id === trackId : false,
+          })),
+        },
+      };
+    }),
+
+  setArmedTrack: (trackId) =>
     set((s) => ({
       project: {
         ...s.project,
-        tracks: s.project.tracks.map((t) =>
-          t.id === trackId ? { ...t, armed: !t.armed } : t
-        ),
+        tracks: s.project.tracks.map((t) => ({
+          ...t,
+          armed: trackId !== null && t.id === trackId,
+        })),
       },
     })),
 
