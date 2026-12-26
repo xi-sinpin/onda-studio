@@ -44,7 +44,7 @@ export const VuMeter: React.FC<VuMeterProps> = ({
       const hR = mapLvl(holdR);
 
       ctx.clearRect(0, 0, width, height);
-      ctx.fillStyle = '#121214';
+      ctx.fillStyle = '#0d0d11';
       ctx.fillRect(0, 0, width, height);
 
       if (orientation === 'vertical') {
@@ -68,6 +68,12 @@ export const VuMeter: React.FC<VuMeterProps> = ({
 
         drawBar(1, vL, hL);
         drawBar(barW + 2, vR, hR);
+
+        // Subtle LED segment dividers
+        ctx.fillStyle = 'rgba(13,13,17,0.65)';
+        for (let y = 3; y < height; y += 4) {
+          ctx.fillRect(0, y, width, 1);
+        }
       } else {
         const barH = Math.max(2, Math.floor((height - 3) / 2));
         const grad = ctx.createLinearGradient(0, 0, width, 0);
@@ -89,6 +95,11 @@ export const VuMeter: React.FC<VuMeterProps> = ({
 
         drawBarH(1, vL, hL);
         drawBarH(barH + 2, vR, hR);
+
+        ctx.fillStyle = 'rgba(13,13,17,0.6)';
+        for (let x = 4; x < width; x += 5) {
+          ctx.fillRect(x, 0, 1, height);
+        }
       }
 
       rafId = requestAnimationFrame(render);
@@ -103,7 +114,7 @@ export const VuMeter: React.FC<VuMeterProps> = ({
       ref={canvasRef}
       width={width}
       height={height}
-      className="rounded-[2px] border border-[#2A2A30] shrink-0"
+      className="rounded-[3px] border border-[#2a2a34] shadow-[inset_0_1px_2px_rgba(0,0,0,0.65)] shrink-0"
     />
   );
 };

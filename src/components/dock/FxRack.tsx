@@ -29,16 +29,16 @@ export const FxRack: React.FC = () => {
   const categories = ['Voz', 'Guitarra', 'Bajo / 808', 'Teclados'] as const;
 
   return (
-    <div className="h-full flex flex-col bg-[#141418]">
+    <div className="h-full flex flex-col bg-[#111116]">
       {/* FX Header: Track badge + Preset selector + Add effect */}
-      <div className="px-3 py-1.5 bg-[#1A1A1F] border-b border-[#2A2A30] flex items-center justify-between gap-3 shrink-0">
+      <div className="px-3 py-1.5 bg-gradient-to-b from-[#1a1a21] to-[#15151b] border-b border-[#272730] flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <span
-            className="w-2.5 h-2.5 rounded-full shrink-0"
+            className="w-2.5 h-2.5 rounded-full shrink-0 shadow-[0_0_6px_rgba(255,255,255,0.18)]"
             style={{ backgroundColor: track.color }}
           />
           <span className="text-xs font-bold text-white truncate">{track.name}</span>
-          <span className="text-[10px] text-[#7A7A86] hidden sm:inline">
+          <span className="text-[10px] text-[#7a7a88] hidden sm:inline">
             · {track.fxChain.length} {track.fxChain.length === 1 ? 'efecto' : 'efectos'}
           </span>
         </div>
@@ -46,14 +46,14 @@ export const FxRack: React.FC = () => {
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => openVocalFreshForTrack(track.id)}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-[#06B6D4] to-[#0EA5E9] hover:brightness-110 text-[#082F38] text-[11px] font-extrabold transition-all"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-b from-[#18c8e8] to-[#0694b8] hover:brightness-110 border border-[#67e8f9]/40 text-[#05232b] text-[11px] font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] transition-all"
           >
             <Wand2 size={12} /> Vocal Fresh V3
           </button>
 
-          <div className="flex items-center gap-1.5 bg-[#121214] border border-[#2E2E36] rounded-md px-2 py-0.5">
+          <div className="flex items-center gap-1.5 bg-[#0f0f14] border border-[#2c2c38] rounded-md px-2 py-0.5 shadow-[inset_0_1px_3px_rgba(0,0,0,0.45)]">
             <Sparkles size={11} className="text-[#F12C18]" />
-            <span className="text-[10px] text-[#9A9AA6] hidden md:inline">Preset:</span>
+            <span className="text-[10px] text-[#8e8e9e] hidden md:inline">Preset:</span>
             <select
               value={FX_PRESETS.find((p) => p.name === track.fxPresetName)?.id ?? ''}
               onChange={(e) => {
@@ -61,11 +61,11 @@ export const FxRack: React.FC = () => {
               }}
               className="bg-transparent text-[11px] font-semibold text-white outline-none cursor-pointer"
             >
-              <option value="" className="bg-[#1A1A1E]">
+              <option value="" className="bg-[#18181d]">
                 {track.fxPresetName || 'Elegir preset...'}
               </option>
               {categories.map((cat) => (
-                <optgroup key={cat} label={cat} className="bg-[#1A1A1E] text-[#9A9AA6]">
+                <optgroup key={cat} label={cat} className="bg-[#18181d] text-[#9a9aa6]">
                   {FX_PRESETS.filter((p) => p.category === cat).map((preset) => (
                     <option key={preset.id} value={preset.id} className="text-white">
                       {preset.name}
@@ -78,7 +78,7 @@ export const FxRack: React.FC = () => {
 
           <button
             onClick={() => setModal('addFx', true)}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F12C18] hover:bg-[#FF3E29] text-white text-[11px] font-bold transition-colors"
+            className="daw-btn-primary flex items-center gap-1 px-2.5 py-1 rounded-md text-white text-[11px] font-bold"
           >
             <Plus size={12} /> Añadir Efecto
           </button>
@@ -88,15 +88,17 @@ export const FxRack: React.FC = () => {
       {/* Horizontal Pedalboard */}
       <div className="flex-1 overflow-x-auto overflow-y-hidden p-3 flex items-stretch gap-3">
         {track.fxChain.length === 0 ? (
-          <div className="flex-1 flex flex-col items-center justify-center gap-3 border border-dashed border-[#2F2F38] rounded-xl text-[#8E8E9A]">
-            <SlidersHorizontal size={22} className="opacity-50" />
-            <p className="text-xs">Esta pista todavía no tiene plugins FX.</p>
+          <div className="flex-1 flex flex-col items-center justify-center gap-3 border border-dashed border-[#2d2d3a] bg-[#14141a]/60 rounded-xl text-[#8e8e9e]">
+            <div className="w-10 h-10 rounded-xl bg-[#1c1c25] border border-[#2d2d3a] flex items-center justify-center">
+              <SlidersHorizontal size={18} className="text-[#8e8e9e]" />
+            </div>
+            <p className="text-xs font-medium text-[#b4b4c4]">Esta pista todavía no tiene plugins FX.</p>
             <div className="flex flex-wrap justify-center gap-1.5 px-4">
               {FX_PRESETS.slice(0, 5).map((p) => (
                 <button
                   key={p.id}
                   onClick={() => applyFxPreset(track.id, p.id)}
-                  className="px-2.5 py-1 rounded-full bg-[#23232B] hover:bg-[#F12C18] text-[10.5px] font-semibold text-white transition-colors"
+                  className="daw-btn px-2.5 py-1 rounded-full text-[10.5px] font-semibold text-[#e6e6f0] hover:text-white hover:!border-[#F12C18]/60 hover:!bg-[#F12C18]/20"
                 >
                   {p.name}
                 </button>
@@ -133,7 +135,7 @@ export const FxRack: React.FC = () => {
         {track.fxChain.length > 0 && (
           <button
             onClick={() => setModal('addFx', true)}
-            className="shrink-0 w-24 border border-dashed border-[#343440] hover:border-[#F12C18] hover:bg-[#F12C18]/8 rounded-xl flex flex-col items-center justify-center gap-1.5 text-[#7A7A86] hover:text-white transition-colors"
+            className="shrink-0 w-24 border border-dashed border-[#343442] hover:border-[#F12C18]/80 hover:bg-[#F12C18]/10 rounded-xl flex flex-col items-center justify-center gap-1.5 text-[#7a7a88] hover:text-white transition-colors"
           >
             <Plus size={18} />
             <span className="text-[10px] font-semibold">Añadir FX</span>

@@ -3,6 +3,7 @@ import { Repeat2 } from 'lucide-react';
 import type { Clip, Track } from '../../types/studio';
 import { useStudioStore } from '../../store/useStudioStore';
 import { audioBufferRegistry } from '../../audio/AudioBufferRegistry';
+import { formatMusicalKeyShort } from '../../audio/analysis/BeatAnalyzer';
 import { beatsToSeconds, clamp, dbToGain, secondsToBeats, snapBeat } from '../../utils/music';
 
 interface ClipViewProps {
@@ -34,7 +35,7 @@ export const ClipView: React.FC<ClipViewProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const width = Math.max(10, Math.round(clip.durationBeats * zoomX));
   const clipHeight = Math.max(36, trackHeight - 8);
-  const waveHeight = clipHeight - 18;
+  const waveHeight = clipHeight - 19;
 
   // Render real waveform (audio), mini-notes (MIDI), or drum pattern hits
   useEffect(() => {
@@ -55,7 +56,10 @@ export const ClipView: React.FC<ClipViewProps> = ({
       const totalDurSec = buf.duration;
       const cycleBeats = clip.loopLengthBeats > 0 ? clip.loopLengthBeats : clip.durationBeats;
 
-      ctx.fillStyle = `${track.color}EE`;
+      // Subtle zero-crossing baseline
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(0, Math.round(midY), width, 1);
+
       for (let x = 0; x < width; x++) {
         const localBeat = (x / zoomX) % Math.max(0.25, cycleBeats);
         const sec = clip.offsetSec + beatsToSeconds(localBeat, bpm);
@@ -67,7 +71,15 @@ export const ClipView: React.FC<ClipViewProps> = ({
         const hi = clamp(peaks.max[idx] * gainMul, -1, 1);
         const yTop = midY - hi * (midY - 2);
         const yBot = midY - lo * (midY - 2);
-        ctx.fillRect(x, yTop, 1, Math.max(1, yBot - yTop));
+        const span = Math.max(1, yBot - yTop);
+        // Translucent outer peak halo
+        ctx.fillStyle = `${track.color}88`;
+        ctx.fillRect(x, yTop, 1, span);
+        // Crisp inner core
+        const coreTop = midY - hi * 0.68 * (midY - 2);
+        const coreBot = midY - lo * 0.68 * (midY - 2);
+        ctx.fillStyle = `${track.color}F2`;
+        ctx.fillRect(x, coreTop, 1, Math.max(1, coreBot - coreTop));
       }
 
       // Draw loop cycle dividers
@@ -92,12 +104,18 @@ export const ClipView: React.FC<ClipViewProps> = ({
       }
       const span = Math.max(12, maxP - minP + 4);
       const baseP = minP - 2;
-      ctx.fillStyle = `${track.color}EE`;
+      ctx.fillStyle = `${track.color}F0`;
       for (const n of clip.notes) {
         const nx = n.startBeat * zoomX;
         const nw = Math.max(3, n.durationBeats * zoomX - 1);
         const ny = waveHeight - ((n.pitch - baseP) / span) * (waveHeight - 6) - 4;
-        ctx.fillRect(nx, ny, nw, 3.5);
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(nx, ny, nw, 3.8, 1.5);
+          ctx.fill();
+        } else {
+          ctx.fillRect(nx, ny, nw, 3.8);
+        }
       }
     } else if (clip.type === 'drum') {
       const patId = clip.drumPatternId || track.drumMachine.activePattern;
@@ -108,7 +126,7 @@ export const ClipView: React.FC<ClipViewProps> = ({
       const cycleBeats = clip.loopLengthBeats > 0 ? clip.loopLengthBeats : 4;
       const numCycles = Math.ceil(clip.durationBeats / cycleBeats);
 
-      ctx.fillStyle = `${track.color}EE`;
+      ctx.fillStyle = `${track.color}F0`;
       for (let cyc = 0; cyc < numCycles; cyc++) {
         if (cyc > 0) {
           ctx.strokeStyle = 'rgba(255,255,255,0.22)';
@@ -125,7 +143,7 @@ export const ClipView: React.FC<ClipViewProps> = ({
             const b = cyc * cycleBeats + step * 0.25;
             if (b >= clip.durationBeats) break;
             const hx = b * zoomX;
-            const hw = Math.max(2, 0.21 * zoomX);
+            const hw = Math.max(2.5, 0.21 * zoomX);
             const hy = 2 + rIdx * rowH;
             ctx.fillRect(hx, hy, hw, Math.max(2, rowH - 1.5));
           }
@@ -273,24 +291,42 @@ export const ClipView: React.FC<ClipViewProps> = ({
         width,
         height: clipHeight,
         top: 4,
-        borderColor: selected ? '#FFFFFF' : `${track.color}99`,
-        backgroundColor: `${track.color}22`,
+        borderColor: selected ? 'rgba(255,255,255,0.92)' : `${track.color}88`,
+        background: `linear-gradient(180deg, ${track.color}2a 0%, ${track.color}16 100%)`,
       }}
-      className={`absolute rounded-md border overflow-hidden group select-none ${
+      className={`absolute rounded-lg border overflow-hidden group select-none transition-shadow ${
         toolMode === 'slice' ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
-      } ${selected ? 'shadow-[0_0_0_1px_rgba(255,255,255,0.45)] z-10' : 'z-[5]'}`}
+      } ${
+        selected
+          ? 'shadow-[0_0_0_1px_rgba(255,255,255,0.45),0_6px_18px_rgba(0,0,0,0.45)] z-10'
+          : 'shadow-[0_2px_8px_rgba(0,0,0,0.3)] z-[5]'
+      }`}
     >
       {/* Header strip */}
       <div
-        style={{ backgroundColor: `${track.color}CC` }}
-        className="h-[18px] px-1.5 flex items-center justify-between text-[10px] font-semibold text-white leading-none truncate"
+        style={{
+          background: `linear-gradient(180deg, ${track.color}E0 0%, ${track.color}B8 100%)`,
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.22)',
+        }}
+        className="h-[19px] px-1.5 pr-5 flex items-center justify-between gap-1.5 text-[10px] font-bold text-white leading-none"
       >
-        <span className="truncate">{clip.name}</span>
-        {clip.gainDb !== 0 && (
-          <span className="font-mono text-[8.5px] opacity-90 ml-1 shrink-0">
-            {clip.gainDb > 0 ? `+${clip.gainDb.toFixed(0)}` : clip.gainDb.toFixed(0)}dB
-          </span>
-        )}
+        <span className="truncate drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]">{clip.name}</span>
+        <div className="flex items-center gap-1 shrink-0">
+          {clip.detectedBpm && width >= 145 && (
+            <span className="px-1 py-[1.5px] rounded bg-black/32 border border-white/15 font-mono text-[8.5px] font-semibold text-white/95 leading-none">
+              {clip.detectedBpm}
+              {clip.detectedKey &&
+                clip.detectedScale &&
+                (clip.detectedKeyConfidence ?? 0) >= 0.15 &&
+                ` · ${formatMusicalKeyShort(clip.detectedKey, clip.detectedScale)}`}
+            </span>
+          )}
+          {clip.gainDb !== 0 && (
+            <span className="font-mono text-[8.5px] opacity-90 shrink-0">
+              {clip.gainDb > 0 ? `+${clip.gainDb.toFixed(0)}` : clip.gainDb.toFixed(0)}dB
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Waveform / MIDI / Drum body */}

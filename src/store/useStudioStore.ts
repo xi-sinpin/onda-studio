@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type {
   AutoPitchSettings,
   AutomationPoint,
+  BeatAnalysisBanner,
   Clip,
   DockTab,
   DrumKitId,
@@ -179,6 +180,10 @@ export interface StudioStore {
   recordingLatencyMs: number;
   lowLatencyMonitor: boolean;
 
+  // Beat analysis auto-sync banner & visual flash timestamp
+  lastAutoSyncAt: number;
+  beatAnalysisBanner: BeatAnalysisBanner | null;
+
   // Modals
   showAddTrackModal: boolean;
   showMasteringModal: boolean;
@@ -199,6 +204,11 @@ export interface StudioStore {
   resetNewProject: () => void;
   setProjectName: (name: string) => void;
   setBpm: (bpm: number) => void;
+  applyBeatAnalysis: (
+    patch: { bpm?: number; key?: NoteName; scale?: ScaleType; loopEndBeat?: number },
+    recordHistory?: boolean
+  ) => void;
+  setBeatAnalysisBanner: (banner: BeatAnalysisBanner | null) => void;
   setTimeSignature: (ts: [number, number]) => void;
   setKeyScale: (key: NoteName, scale: ScaleType) => void;
   setLoop: (enabled: boolean, startBeat?: number, endBeat?: number) => void;
@@ -325,6 +335,9 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   recordingLatencyMs: loadStoredLatencyMs(),
   lowLatencyMonitor: loadStoredLowLatencyMon(),
 
+  lastAutoSyncAt: 0,
+  beatAnalysisBanner: null,
+
   showAddTrackModal: false,
   showMasteringModal: false,
   showProjectsModal: false,
@@ -391,6 +404,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       playheadBeat: 0,
       isPlaying: false,
       isRecording: false,
+      beatAnalysisBanner: null,
     });
   },
 
@@ -404,7 +418,69 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     set((s) => ({ project: { ...s.project, name: name.trim() || 'Sin Título', updatedAt: Date.now() } })),
 
   setBpm: (bpm) =>
-    set((s) => ({ project: { ...s.project, bpm: clamp(Math.round(bpm), 40, 240), updatedAt: Date.now() } })),
+    set((s) => {
+      const nextBpm = clamp(Math.round(bpm), 40, 240);
+      const oldBpm = s.project.bpm;
+      if (nextBpm === oldBpm) return {};
+      const ratio = nextBpm / Math.max(20, oldBpm);
+      const clips = s.project.clips.map((c) => {
+        if (c.type !== 'audio') return c;
+        return {
+          ...c,
+          durationBeats: Math.max(0.25, c.durationBeats * ratio),
+          loopLengthBeats: c.loopLengthBeats > 0 ? Math.max(0.25, c.loopLengthBeats * ratio) : 0,
+        };
+      });
+      return {
+        project: { ...s.project, bpm: nextBpm, clips, updatedAt: Date.now() },
+      };
+    }),
+
+  applyBeatAnalysis: (patch, recordHistory = true) => {
+    if (recordHistory) get().pushHistory();
+    set((s) => {
+      const oldBpm = s.project.bpm;
+      const nextBpm = patch.bpm !== undefined ? clamp(Math.round(patch.bpm), 40, 240) : oldBpm;
+      const ratio = nextBpm / Math.max(20, oldBpm);
+      const nextKey = patch.key ?? s.project.key;
+      const nextScale = patch.scale ?? s.project.scale;
+      const clips =
+        nextBpm !== oldBpm
+          ? s.project.clips.map((c) => {
+              if (c.type !== 'audio') return c;
+              return {
+                ...c,
+                durationBeats: Math.max(0.25, c.durationBeats * ratio),
+                loopLengthBeats:
+                  c.loopLengthBeats > 0 ? Math.max(0.25, c.loopLengthBeats * ratio) : 0,
+              };
+            })
+          : s.project.clips;
+      const tracks = s.project.tracks.map((tr) =>
+        tr.autoPitch.syncProjectKey
+          ? { ...tr, autoPitch: { ...tr.autoPitch, key: nextKey, scale: nextScale } }
+          : tr
+      );
+      return {
+        project: {
+          ...s.project,
+          bpm: nextBpm,
+          key: nextKey,
+          scale: nextScale,
+          loopEndBeat:
+            patch.loopEndBeat !== undefined
+              ? Math.max(s.project.loopStartBeat + 1, patch.loopEndBeat)
+              : s.project.loopEndBeat,
+          clips,
+          tracks,
+          updatedAt: Date.now(),
+        },
+        lastAutoSyncAt: Date.now(),
+      };
+    });
+  },
+
+  setBeatAnalysisBanner: (beatAnalysisBanner) => set({ beatAnalysisBanner }),
 
   setTimeSignature: (timeSignature) =>
     set((s) => ({ project: { ...s.project, timeSignature, updatedAt: Date.now() } })),
@@ -1042,6 +1118,8 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     set((s) => ({
       project: { ...s.project, clips: s.project.clips.filter((c) => c.id !== clipId) },
       selectedClipId: s.selectedClipId === clipId ? null : s.selectedClipId,
+      beatAnalysisBanner:
+        s.beatAnalysisBanner?.clipId === clipId ? null : s.beatAnalysisBanner,
     }));
     get().addToast('Clip eliminado (Ctrl+Z para deshacer)', 'info');
   },

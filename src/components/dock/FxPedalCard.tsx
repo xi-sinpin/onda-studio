@@ -96,12 +96,12 @@ export const FxPedalCard: React.FC<FxPedalCardProps> = ({
         borderTopColor: plugin.enabled ? meta.color : '#383842',
         width: isVf3 ? 256 : isEq7 ? 248 : selects.length > 0 && knobs.length >= 4 ? 228 : 196,
       }}
-      className={`shrink-0 h-full bg-[#1F1F25] border border-[#2F2F38] border-t-[3px] rounded-xl flex flex-col justify-between shadow-lg transition-opacity ${
+      className={`shrink-0 h-full bg-gradient-to-b from-[#23232c] to-[#1a1a22] border border-[#30303d] border-t-[3px] rounded-xl flex flex-col justify-between shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_22px_rgba(0,0,0,0.45)] transition-opacity ${
         plugin.enabled ? 'opacity-100' : 'opacity-55'
       } ${isVf3 ? 'ring-1 ring-[#06B6D4]/30' : ''}`}
     >
       {/* Pedal header */}
-      <div className="px-2 py-1.5 border-b border-[#2A2A32] flex items-center justify-between gap-1 bg-[#18181D] rounded-t-[9px] shrink-0">
+      <div className="px-2 py-1.5 border-b border-[#292935] flex items-center justify-between gap-1 bg-gradient-to-b from-[#1a1a22] to-[#14141a] rounded-t-[9px] shrink-0">
         <div className="flex items-center gap-1 min-w-0">
           <GripVertical size={12} className="text-[#5E5E6A] cursor-grab shrink-0" />
           <div className="min-w-0">

@@ -105,11 +105,18 @@ export const Knob: React.FC<KnobProps> = ({
         onDoubleClick={handleDoubleClick}
       >
         <svg width={size} height={size} className="overflow-visible">
+          <defs>
+            <radialGradient id={`knob-cap-${size}-${color.replace('#', '')}`} cx="35%" cy="28%" r="70%">
+              <stop offset="0%" stopColor="#3c3c48" />
+              <stop offset="55%" stopColor="#23232c" />
+              <stop offset="100%" stopColor="#14141a" />
+            </radialGradient>
+          </defs>
           {/* Background track arc */}
           <path
             d={describeArc(startAngle, endAngle)}
             fill="none"
-            stroke="#2E2E36"
+            stroke="#2a2a34"
             strokeWidth={3.2}
             strokeLinecap="round"
           />
@@ -123,31 +130,42 @@ export const Knob: React.FC<KnobProps> = ({
               strokeLinecap="round"
             />
           )}
-          {/* Knob body */}
+          {/* Subtle drop shadow ring */}
+          <circle cx={cx} cy={cy + 1.2} r={size * 0.3} fill="rgba(0,0,0,0.45)" />
+          {/* Sculpted metallic knob cap */}
           <circle
             cx={cx}
             cy={cy}
             r={size * 0.3}
-            fill="#24242B"
-            stroke={dragging ? color : '#3A3A44'}
-            strokeWidth={1.2}
+            fill={`url(#knob-cap-${size}-${color.replace('#', '')})`}
+            stroke={dragging ? color : '#3f3f4d'}
+            strokeWidth={1.15}
+          />
+          {/* Inner bevel ring */}
+          <circle
+            cx={cx}
+            cy={cy}
+            r={size * 0.25}
+            fill="none"
+            stroke="rgba(255,255,255,0.06)"
+            strokeWidth={0.8}
           />
           {/* Pointer line */}
           <line
-            x1={cx + (indicatorStart.x - cx) * 0.25}
-            y1={cy + (indicatorStart.y - cy) * 0.25}
+            x1={cx + (indicatorStart.x - cx) * 0.22}
+            y1={cy + (indicatorStart.y - cy) * 0.22}
             x2={cx + (indicatorStart.x - cx) * 0.68}
             y2={cy + (indicatorStart.y - cy) * 0.68}
-            stroke="#F4F4F6"
+            stroke={dragging ? '#FFFFFF' : '#F2F2F7'}
             strokeWidth={2}
             strokeLinecap="round"
           />
         </svg>
       </div>
-      <span className="text-[10px] font-medium text-[#9A9AA6] leading-tight truncate max-w-[68px]">
+      <span className="text-[10px] font-medium text-[#9898a8] leading-tight truncate max-w-[68px]">
         {label}
       </span>
-      <span className="text-[9.5px] font-mono text-[#E0E0E6] leading-tight tabular-nums">
+      <span className="text-[9.5px] font-mono text-[#e4e4ee] leading-tight tabular-nums">
         {display}
       </span>
     </div>

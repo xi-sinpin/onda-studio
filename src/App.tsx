@@ -364,17 +364,28 @@ function App() {
           <button
             key={t.id}
             onClick={() => removeToast(t.id)}
-            className={`pointer-events-auto text-left px-3.5 py-2 rounded-lg border shadow-2xl text-xs font-semibold backdrop-blur-md transition-all ${
+            className={`pointer-events-auto animate-toast-in flex items-center gap-2 text-left px-3.5 py-2 rounded-xl border shadow-[0_10px_28px_rgba(0,0,0,0.52)] text-xs font-semibold backdrop-blur-md transition-all ${
               t.kind === 'success'
-                ? 'bg-[#122620]/95 border-[#10B981]/60 text-[#6EE7B7]'
+                ? 'bg-[#10221c]/95 border-[#10B981]/50 text-[#7df0be]'
                 : t.kind === 'error'
-                  ? 'bg-[#2B1414]/95 border-[#F12C18]/70 text-[#FFA096]'
+                  ? 'bg-[#291314]/95 border-[#F12C18]/65 text-[#ffa69c]'
                   : t.kind === 'warning'
-                    ? 'bg-[#292011]/95 border-[#F59E0B]/60 text-[#FDE68A]'
-                    : 'bg-[#1B1B22]/95 border-[#383844] text-[#F4F4F6]'
+                    ? 'bg-[#261e10]/95 border-[#F59E0B]/55 text-[#fde68a]'
+                    : 'bg-[#1b1b24]/95 border-[#363644] text-[#f4f4f8]'
             }`}
           >
-            {t.message}
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                t.kind === 'success'
+                  ? 'bg-[#10B981]'
+                  : t.kind === 'error'
+                    ? 'bg-[#F12C18]'
+                    : t.kind === 'warning'
+                      ? 'bg-[#F59E0B]'
+                      : 'bg-[#8e8ea0]'
+              }`}
+            />
+            <span>{t.message}</span>
           </button>
         ))}
       </div>

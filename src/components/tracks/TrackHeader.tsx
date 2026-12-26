@@ -95,13 +95,13 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({ track, height, selecte
       style={{
         height,
         backgroundImage: selected
-          ? `linear-gradient(90deg, ${track.color}28 0%, transparent 48%)`
+          ? `linear-gradient(90deg, ${track.color}24 0%, ${track.color}0a 35%, transparent 72%)`
           : undefined,
       }}
-      className={`group relative flex border-b border-[#2A2A30] select-none transition-colors cursor-pointer ${
+      className={`group relative flex border-b border-[#25252e] select-none transition-colors cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] ${
         selected
-          ? 'bg-[#252530] ring-1 ring-inset ring-white/25'
-          : 'bg-[#1A1A1E] hover:bg-[#1F1F25]'
+          ? 'bg-[#21212b] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),inset_0_-1px_0_rgba(255,255,255,0.06)]'
+          : 'bg-[#17171d] hover:bg-[#1d1d24]'
       }`}
     >
       {/* Left color strip (clickable to cycle color) */}
@@ -110,10 +110,10 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({ track, height, selecte
         title="Cambiar color de pista"
         style={{
           backgroundColor: track.color,
-          boxShadow: selected ? `0 0 10px ${track.color}99` : undefined,
+          boxShadow: selected ? `0 0 10px ${track.color}77` : undefined,
         }}
         className={`shrink-0 h-full hover:brightness-125 transition-all ${
-          selected ? 'w-2' : 'w-1.5'
+          selected ? 'w-1.5' : 'w-1'
         }`}
       />
 
@@ -122,15 +122,17 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({ track, height, selecte
         <div className="flex items-center gap-1 min-w-0">
           <div className="relative shrink-0">
             <div
-              style={{ color: track.color }}
-              className={`w-6 h-6 rounded bg-[#141418] border flex items-center justify-center ${
-                selected ? 'border-white/30' : 'border-[#2A2A30]'
-              }`}
+              style={{
+                color: track.color,
+                backgroundColor: `${track.color}18`,
+                borderColor: selected ? `${track.color}55` : `${track.color}2a`,
+              }}
+              className="w-6 h-6 rounded-md border flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
             >
               {getTrackIcon(track.type, 13)}
             </div>
             {index !== undefined && (
-              <span className="absolute -top-1 -left-1 px-0.5 min-w-[12px] h-[12px] rounded-sm bg-[#121214] border border-[#2F2F38] text-[7.5px] font-mono font-bold text-[#B8B8C4] flex items-center justify-center leading-none">
+              <span className="absolute -top-1 -left-1 px-0.5 min-w-[12px] h-[12px] rounded-sm bg-[#101014] border border-[#30303b] text-[7.5px] font-mono font-bold text-[#c4c4d2] flex items-center justify-center leading-none">
                 {index + 1}
               </span>
             )}

@@ -115,8 +115,31 @@ export interface Clip {
   audioBufferId?: string;
   reversed?: boolean;
   appliedLatencyMs?: number;
+  detectedBpm?: number;
+  detectedKey?: NoteName;
+  detectedScale?: 'major' | 'minor';
+  detectedBpmConfidence?: number;
+  detectedKeyConfidence?: number;
   notes?: MidiNote[];
   drumPatternId?: DrumPatternId;
+}
+
+export interface BeatAnalysisBanner {
+  clipId: string;
+  clipName: string;
+  detectedBpm: number;
+  detectedKey: NoteName;
+  detectedScale: 'major' | 'minor';
+  bpmConfidence: number;
+  keyConfidence: number;
+  hasHarmonicContent: boolean;
+  applied: boolean;
+  previous?: {
+    bpm: number;
+    key: NoteName;
+    scale: ScaleType;
+    loopEndBeat: number;
+  };
 }
 
 export interface AutomationPoint {

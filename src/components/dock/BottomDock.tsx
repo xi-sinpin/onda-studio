@@ -149,19 +149,21 @@ export const BottomDock: React.FC = () => {
   return (
     <section
       style={{ height: dockCollapsed ? 38 : dockHeight }}
-      className="bg-[#18181D] border-t border-[#2A2A30] flex flex-col shrink-0 z-20 transition-[height] duration-75"
+      className="bg-[#15151a] border-t border-[#272730] flex flex-col shrink-0 z-20 transition-[height] duration-75 shadow-[0_-4px_20px_rgba(0,0,0,0.3)]"
     >
       {/* Drag resize handle */}
       {!dockCollapsed && (
         <div
           onPointerDown={handleResizeStart}
           title="Arrastrá para redimensionar el panel inferior"
-          className="h-[4px] -mt-[2px] cursor-ns-resize bg-transparent hover:bg-[#F12C18]/70 transition-colors shrink-0 z-30"
-        />
+          className="h-[5px] -mt-[2px] cursor-ns-resize bg-transparent hover:bg-[#F12C18]/55 transition-colors shrink-0 z-30 flex items-center justify-center group"
+        >
+          <span className="w-8 h-[2px] rounded-full bg-[#383844] group-hover:bg-white/70 transition-colors" />
+        </div>
       )}
 
       {/* Tab Bar */}
-      <div className="h-[36px] px-2 bg-[#1A1A1E] border-b border-[#2A2A30] flex items-center justify-between shrink-0">
+      <div className="h-[36px] px-2 bg-gradient-to-b from-[#1d1d24] to-[#16161c] border-b border-[#272730] flex items-center justify-between shrink-0">
         <div className="flex items-center gap-0.5 overflow-x-auto">
           {DOCK_TABS.map((tab) => {
             const active = activeDockTab === tab.id && !dockCollapsed;
@@ -170,13 +172,15 @@ export const BottomDock: React.FC = () => {
                 key={tab.id}
                 onClick={() => setActiveDockTab(tab.id)}
                 className={`relative px-3 h-[36px] flex items-center gap-1.5 text-[11.5px] font-semibold whitespace-nowrap transition-colors ${
-                  active ? 'text-white bg-[#23232A]' : 'text-[#9A9AA6] hover:text-white hover:bg-[#202026]'
+                  active
+                    ? 'text-white bg-gradient-to-b from-[#262631] to-[#1c1c24]'
+                    : 'text-[#9090a0] hover:text-white hover:bg-[#22222a]/70'
                 }`}
               >
                 <span className={active ? 'text-[#F12C18]' : ''}>{tab.icon}</span>
                 {tab.label}
                 {active && (
-                  <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#F12C18]" />
+                  <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#F12C18] shadow-[0_0_8px_rgba(241,44,24,0.6)]" />
                 )}
               </button>
             );
@@ -186,7 +190,7 @@ export const BottomDock: React.FC = () => {
         <button
           onClick={() => setDockCollapsed(!dockCollapsed)}
           title={dockCollapsed ? 'Expandir panel inferior' : 'Contraer panel inferior'}
-          className="p-1.5 rounded text-[#9A9AA6] hover:text-white hover:bg-[#26262E] shrink-0"
+          className="p-1.5 rounded-md text-[#9090a0] hover:text-white hover:bg-[#262630] shrink-0 transition-colors"
         >
           {dockCollapsed ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
         </button>

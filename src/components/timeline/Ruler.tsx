@@ -25,11 +25,12 @@ export const Ruler: React.FC<RulerProps> = ({ totalBeats, zoomX }) => {
     if (!ctx) return;
 
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = '#18181C';
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+    bgGrad.addColorStop(0, '#1d1d24');
+    bgGrad.addColorStop(1, '#141419');
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, width, height);
 
-    ctx.strokeStyle = '#2A2A30';
-    ctx.fillStyle = '#9A9AA6';
     ctx.font = '600 10px "JetBrains Mono", monospace';
 
     for (let b = 0; b <= totalBeats; b++) {
@@ -37,24 +38,32 @@ export const Ruler: React.FC<RulerProps> = ({ totalBeats, zoomX }) => {
       const isBar = Math.abs(b % bpb) < 0.001;
       if (isBar) {
         const barNum = Math.round(b / bpb) + 1;
-        ctx.strokeStyle = '#43434F';
+        ctx.strokeStyle = '#484858';
         ctx.beginPath();
         ctx.moveTo(x, 12);
         ctx.lineTo(x, height);
         ctx.stroke();
-        ctx.fillStyle = '#D8D8E2';
-        ctx.fillText(String(barNum), x + 4, 24);
+        ctx.fillStyle = '#e8e8f2';
+        ctx.fillText(String(barNum), x + 4.5, 25);
       } else if (zoomX >= 22) {
-        ctx.strokeStyle = '#2A2A32';
+        ctx.strokeStyle = '#2d2d38';
         ctx.beginPath();
-        ctx.moveTo(x, 24);
+        ctx.moveTo(x, 23);
         ctx.lineTo(x, height);
         ctx.stroke();
+        if (zoomX >= 68) {
+          const midX = Math.round((b + 0.5) * zoomX) + 0.5;
+          ctx.strokeStyle = '#22222b';
+          ctx.beginPath();
+          ctx.moveTo(midX, 28);
+          ctx.lineTo(midX, height);
+          ctx.stroke();
+        }
       }
     }
 
     // Bottom hairline
-    ctx.strokeStyle = '#2A2A30';
+    ctx.strokeStyle = '#2c2c38';
     ctx.beginPath();
     ctx.moveTo(0, height - 0.5);
     ctx.lineTo(width, height - 0.5);
@@ -107,7 +116,7 @@ export const Ruler: React.FC<RulerProps> = ({ totalBeats, zoomX }) => {
 
   return (
     <div
-      className="relative shrink-0 cursor-pointer select-none border-b border-[#2A2A30]"
+      className="relative shrink-0 cursor-pointer select-none border-b border-[#272730]"
       style={{ width, height }}
       onMouseDown={handleRulerMouseDown}
     >
@@ -118,25 +127,25 @@ export const Ruler: React.FC<RulerProps> = ({ totalBeats, zoomX }) => {
         data-loop-handle="move"
         onPointerDown={(e) => startLoopDrag(e, 'move')}
         style={{ left: loopLeft, width: loopWidth }}
-        className={`absolute top-0 h-[12px] rounded-sm flex items-center justify-between cursor-grab active:cursor-grabbing transition-colors ${
+        className={`absolute top-[1px] h-[11px] rounded-full flex items-center justify-between cursor-grab active:cursor-grabbing transition-all ${
           project.loopEnabled
-            ? 'bg-[#F12C18]/75 border border-[#FF5E4E]'
-            : 'bg-[#3A3A44]/60 border border-[#4E4E5C]'
+            ? 'bg-gradient-to-r from-[#dc2614] via-[#f12c18] to-[#dc2614] border border-[#ff796b]/60 shadow-[0_1px_6px_rgba(241,44,24,0.45)]'
+            : 'bg-[#2c2c38]/80 border border-[#424252] hover:bg-[#363644]'
         }`}
         title="Región de Loop (arrastrá el cuerpo o los extremos)"
       >
         <div
           data-loop-handle="start"
           onPointerDown={(e) => startLoopDrag(e, 'start')}
-          className="w-2.5 h-full cursor-ew-resize hover:bg-white/30 rounded-l-sm"
+          className="w-2.5 h-full cursor-ew-resize hover:bg-white/30 rounded-l-full"
         />
-        <span className="text-[8px] font-bold text-white tracking-wider pointer-events-none select-none truncate px-1">
+        <span className="text-[7.5px] font-bold text-white/95 tracking-widest pointer-events-none select-none truncate px-1">
           LOOP
         </span>
         <div
           data-loop-handle="end"
           onPointerDown={(e) => startLoopDrag(e, 'end')}
-          className="w-2.5 h-full cursor-ew-resize hover:bg-white/30 rounded-r-sm"
+          className="w-2.5 h-full cursor-ew-resize hover:bg-white/30 rounded-r-full"
         />
       </div>
     </div>

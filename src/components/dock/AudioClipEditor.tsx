@@ -1,18 +1,30 @@
-import React, { useEffect, useRef } from 'react';
-import { ArrowLeftRight, Sparkles, Timer } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Activity, ArrowLeftRight, Check, Loader2, Sparkles, Timer } from 'lucide-react';
 import type { Clip, Track } from '../../types/studio';
 import { useStudioStore } from '../../store/useStudioStore';
 import { audioBufferRegistry, createNormalizedBuffer } from '../../audio/AudioBufferRegistry';
 import { audioEngine } from '../../audio/AudioEngine';
-import { beatsToSeconds, clamp, dbToGain, uid } from '../../utils/music';
+import {
+  analyzeAudioBufferTempoAndKey,
+  formatMusicalKeyEs,
+  formatMusicalKeyShort,
+} from '../../audio/analysis/BeatAnalyzer';
+import { beatsToSeconds, clamp, dbToGain, getBeatsPerBar, uid } from '../../utils/music';
 import { Knob } from '../common/Knob';
 
 export const AudioClipEditor: React.FC<{ track: Track; clip: Clip }> = ({ track, clip }) => {
   const bpm = useStudioStore((s) => s.project.bpm);
+  const projectKey = useStudioStore((s) => s.project.key);
+  const projectScale = useStudioStore((s) => s.project.scale);
+  const timeSignature = useStudioStore((s) => s.project.timeSignature);
+  const loopEndBeat = useStudioStore((s) => s.project.loopEndBeat);
   const updateClip = useStudioStore((s) => s.updateClip);
+  const applyBeatAnalysis = useStudioStore((s) => s.applyBeatAnalysis);
+  const setBeatAnalysisBanner = useStudioStore((s) => s.setBeatAnalysisBanner);
   const setModal = useStudioStore((s) => s.setModal);
   const addToast = useStudioStore((s) => s.addToast);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [detecting, setDetecting] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -22,11 +34,19 @@ export const AudioClipEditor: React.FC<{ track: Track; clip: Clip }> = ({ track,
     const w = canvas.width;
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = '#121214';
+    ctx.fillStyle = '#0f0f13';
     ctx.fillRect(0, 0, w, h);
 
-    // Center line
-    ctx.strokeStyle = '#2A2A34';
+    // Subtle horizontal gridlines & center line
+    ctx.strokeStyle = '#1b1b22';
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.25);
+    ctx.lineTo(w, h * 0.25);
+    ctx.moveTo(0, h * 0.75);
+    ctx.lineTo(w, h * 0.75);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#2d2d38';
     ctx.beginPath();
     ctx.moveTo(0, h / 2);
     ctx.lineTo(w, h / 2);
@@ -64,19 +84,100 @@ export const AudioClipEditor: React.FC<{ track: Track; clip: Clip }> = ({ track,
     addToast('Clip normalizado a -0.3 dBFS', 'success');
   };
 
+  const handleDetect = async () => {
+    if (!clip.audioBufferId || detecting) return;
+    const src = audioBufferRegistry.get(clip.audioBufferId);
+    if (!src) return;
+    setDetecting(true);
+    try {
+      const res = await analyzeAudioBufferTempoAndKey(src);
+      updateClip(
+        clip.id,
+        {
+          detectedBpm: res.bpm,
+          detectedKey: res.key,
+          detectedScale: res.scale,
+          detectedBpmConfidence: res.bpmConfidence,
+          detectedKeyConfidence: res.keyConfidence,
+        },
+        false
+      );
+      const hasKey = res.hasHarmonicContent && res.keyConfidence >= 0.15;
+      addToast(
+        hasKey
+          ? `Detectado: ${res.bpm} BPM · ${formatMusicalKeyEs(res.key, res.scale)}`
+          : `Detectado: ${res.bpm} BPM (sin tonalidad definida)`,
+        'info'
+      );
+    } catch {
+      addToast('No se pudo analizar el clip', 'error');
+    } finally {
+      setDetecting(false);
+    }
+  };
+
+  const hasDetected = Boolean(clip.detectedBpm);
+  const hasDetectedKey =
+    Boolean(clip.detectedKey && clip.detectedScale) && (clip.detectedKeyConfidence ?? 0) >= 0.15;
+  const matchesProject =
+    hasDetected &&
+    clip.detectedBpm === bpm &&
+    (!hasDetectedKey || (clip.detectedKey === projectKey && clip.detectedScale === projectScale));
+
+  const handleApplyToProject = () => {
+    if (!clip.detectedBpm) return;
+    const previous = { bpm, key: projectKey, scale: projectScale, loopEndBeat };
+    const nextBpm = clip.detectedBpm;
+    const nextKey = hasDetectedKey ? clip.detectedKey! : projectKey;
+    const nextScale = hasDetectedKey ? clip.detectedScale! : projectScale;
+    const bpb = getBeatsPerBar(timeSignature);
+    const scaledDur = clip.durationBeats * (nextBpm / Math.max(20, bpm));
+    const suggestedLoopEnd =
+      scaledDur >= bpb * 2
+        ? clamp(Math.round(scaledDur / bpb) * bpb, bpb * 4, bpb * 64)
+        : loopEndBeat;
+
+    applyBeatAnalysis({ bpm: nextBpm, key: nextKey, scale: nextScale, loopEndBeat: suggestedLoopEnd }, true);
+    setBeatAnalysisBanner({
+      clipId: clip.id,
+      clipName: clip.name,
+      detectedBpm: nextBpm,
+      detectedKey: nextKey,
+      detectedScale: (hasDetectedKey ? clip.detectedScale! : 'minor'),
+      bpmConfidence: clip.detectedBpmConfidence ?? 0.8,
+      keyConfidence: clip.detectedKeyConfidence ?? 0,
+      hasHarmonicContent: hasDetectedKey,
+      applied: true,
+      previous,
+    });
+    addToast(
+      hasDetectedKey
+        ? `Ajustado: ${nextBpm} BPM · ${formatMusicalKeyEs(nextKey, nextScale)}`
+        : `Ajustado a ${nextBpm} BPM`,
+      'success'
+    );
+  };
+
   const maxFade = Math.max(0.1, beatsToSeconds(clip.durationBeats, bpm) * 0.5);
 
   return (
-    <div className="h-full bg-[#141418] p-4 flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: track.color }} />
-          <span className="text-xs font-bold text-white">{clip.name}</span>
-          <span className="text-[10.5px] font-mono text-[#8E8E9A]">
+    <div className="h-full bg-[#121217] p-3.5 flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: track.color }} />
+          <span className="text-xs font-bold text-white truncate max-w-[180px]">{clip.name}</span>
+          <span className="text-[10.5px] font-mono text-[#8c8c9c]">
             {beatsToSeconds(clip.durationBeats, bpm).toFixed(2)}s
           </span>
+          {hasDetected && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#1f1f28] border border-[#323240] text-[10px] font-mono font-semibold text-[#f0f0f8]">
+              <Activity size={10} className="text-[#f59e0b]" />
+              {clip.detectedBpm} BPM
+              {hasDetectedKey && ` · ${formatMusicalKeyShort(clip.detectedKey!, clip.detectedScale!)}`}
+            </span>
+          )}
           {Boolean(clip.appliedLatencyMs) && (
-            <span className="px-1.5 py-0.5 rounded bg-[#06B6D4]/15 border border-[#06B6D4]/40 text-[10px] font-mono text-[#22D3EE]">
+            <span className="px-1.5 py-0.5 rounded-md bg-[#06B6D4]/15 border border-[#06B6D4]/40 text-[10px] font-mono text-[#22D3EE]">
               {(clip.appliedLatencyMs ?? 0) > 0
                 ? `-${clip.appliedLatencyMs}ms`
                 : `+${Math.abs(clip.appliedLatencyMs ?? 0)}ms`}
@@ -84,38 +185,81 @@ export const AudioClipEditor: React.FC<{ track: Track; clip: Clip }> = ({ track,
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            onClick={handleDetect}
+            disabled={detecting}
+            title="Detectar BPM y tonalidad real del clip"
+            className="daw-btn flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold text-[#e6e6f0] hover:text-white disabled:opacity-50"
+          >
+            {detecting ? <Loader2 size={12} className="animate-spin" /> : <Activity size={12} />}
+            Detectar BPM/Tono
+          </button>
+
+          {hasDetected && !matchesProject && (
+            <button
+              onClick={handleApplyToProject}
+              title="Ajustar BPM y tonalidad del proyecto a este clip"
+              className="daw-btn-primary flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold text-white"
+            >
+              <Check size={12} /> Aplicar al proyecto
+            </button>
+          )}
+
+          {matchesProject && (
+            <div className="flex items-center gap-1">
+              {Math.round(bpm * 0.5) >= 40 && (
+                <button
+                  onClick={() => applyBeatAnalysis({ bpm: Math.round(bpm * 0.5) }, true)}
+                  title="Mitad del tempo (½×)"
+                  className="daw-btn px-1.5 py-1 rounded-md text-[10.5px] font-mono font-bold text-[#dedee8]"
+                >
+                  ½×
+                </button>
+              )}
+              {Math.round(bpm * 2) <= 240 && (
+                <button
+                  onClick={() => applyBeatAnalysis({ bpm: Math.round(bpm * 2) }, true)}
+                  title="Doble tempo (2×)"
+                  className="daw-btn px-1.5 py-1 rounded-md text-[10.5px] font-mono font-bold text-[#dedee8]"
+                >
+                  2×
+                </button>
+              )}
+            </div>
+          )}
+
           <button
             onClick={() => setModal('latency', true)}
             title="Abrir calibración y ajuste de latencia del clip"
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-[#22222A] hover:bg-[#06B6D4] hover:text-[#082F38] border border-[#32323D] text-[#D8D8E2] transition-colors"
+            className="daw-btn flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold text-[#d8d8e4] hover:text-[#22D3EE]"
           >
             <Timer size={12} /> Latencia
           </button>
           <button
             onClick={() => updateClip(clip.id, { reversed: !clip.reversed }, true)}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors ${
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
               clip.reversed
                 ? 'bg-[#F12C18] border-[#F12C18] text-white'
-                : 'bg-[#22222A] border-[#32323D] text-[#D8D8E2] hover:bg-[#2C2C36]'
+                : 'daw-btn text-[#d8d8e4]'
             }`}
           >
             <ArrowLeftRight size={12} /> Revertir
           </button>
           <button
             onClick={handleNormalize}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-[#22222A] hover:bg-[#3B82F6] border border-[#32323D] text-white transition-colors"
+            className="daw-btn flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold text-white hover:!bg-[#3B82F6]/30 hover:!border-[#3B82F6]/60"
           >
             <Sparkles size={12} /> Normalizar
           </button>
         </div>
       </div>
 
-      <div className="flex-1 flex items-center gap-5 min-h-0">
-        <div className="flex-1 h-full rounded-xl border border-[#2A2A32] overflow-hidden bg-[#121214]">
+      <div className="flex-1 flex items-center gap-4 min-h-0">
+        <div className="flex-1 h-full rounded-xl border border-[#282833] overflow-hidden bg-[#0f0f13] shadow-[inset_0_2px_8px_rgba(0,0,0,0.5)]">
           <canvas ref={canvasRef} width={960} height={150} className="w-full h-full block" />
         </div>
-        <div className="flex items-center gap-4 shrink-0 bg-[#1A1A20] border border-[#2C2C35] rounded-xl p-3">
+        <div className="flex items-center gap-4 shrink-0 bg-gradient-to-b from-[#1d1d24] to-[#16161c] border border-[#2d2d38] rounded-xl p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
           <Knob
             label="Ganancia"
             value={clip.gainDb}

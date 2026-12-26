@@ -1,13 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
+  Check,
   Copy,
+  Drum,
   Keyboard,
+  Loader2,
   Magnet,
+  Mic,
   MousePointer2,
+  Music2,
+  Piano,
   Plus,
+  RotateCcw,
   Scissors,
   Trash2,
   Upload,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -15,7 +24,13 @@ import { useStudioStore } from '../../store/useStudioStore';
 import { audioEngine } from '../../audio/AudioEngine';
 import { audioBufferRegistry, decodeAudioFile } from '../../audio/AudioBufferRegistry';
 import {
+  analyzeAudioBufferTempoAndKey,
+  formatMusicalKeyEs,
+  formatMusicalKeyShort,
+} from '../../audio/analysis/BeatAnalyzer';
+import {
   GRID_DIVISIONS,
+  clamp,
   getBeatsPerBar,
   secondsToBeats,
   snapBeat,
@@ -38,6 +53,7 @@ export const ArrangementView: React.FC = () => {
   const zoomX = useStudioStore((s) => s.zoomX);
   const zoomY = useStudioStore((s) => s.zoomY);
   const toolMode = useStudioStore((s) => s.toolMode);
+  const beatAnalysisBanner = useStudioStore((s) => s.beatAnalysisBanner);
   const setSnapEnabled = useStudioStore((s) => s.setSnapEnabled);
   const setGridDivision = useStudioStore((s) => s.setGridDivision);
   const setZoomX = useStudioStore((s) => s.setZoomX);
@@ -46,7 +62,6 @@ export const ArrangementView: React.FC = () => {
   const setSelectedClip = useStudioStore((s) => s.setSelectedClip);
   const setSelectedTrack = useStudioStore((s) => s.setSelectedTrack);
   const setModal = useStudioStore((s) => s.setModal);
-  const addClip = useStudioStore((s) => s.addClip);
   const addTrack = useStudioStore((s) => s.addTrack);
   const duplicateTrack = useStudioStore((s) => s.duplicateTrack);
   const deleteTrack = useStudioStore((s) => s.deleteTrack);
@@ -54,10 +69,14 @@ export const ArrangementView: React.FC = () => {
   const duplicateClip = useStudioStore((s) => s.duplicateClip);
   const deleteClip = useStudioStore((s) => s.deleteClip);
   const sliceClipAtBeat = useStudioStore((s) => s.sliceClipAtBeat);
+  const applyBeatAnalysis = useStudioStore((s) => s.applyBeatAnalysis);
+  const setBeatAnalysisBanner = useStudioStore((s) => s.setBeatAnalysisBanner);
   const addToast = useStudioStore((s) => s.addToast);
   const isRecording = useStudioStore((s) => s.isRecording);
 
   const [dragOverTrackId, setDragOverTrackId] = useState<string | null>(null);
+  const [isDraggingEmpty, setIsDraggingEmpty] = useState(false);
+  const [analyzingFileName, setAnalyzingFileName] = useState<string | null>(null);
   const playheadRef = useRef<HTMLDivElement | null>(null);
   const recPreviewRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const headersScrollRef = useRef<HTMLDivElement | null>(null);
@@ -128,17 +147,190 @@ export const ArrangementView: React.FC = () => {
     else t.scrollTop = h.scrollTop;
   };
 
+  // Unified audio import with real DSP BPM + musical key auto-detection
+  const importAudioFile = async (
+    file: File,
+    opts: { targetTrackId?: string; dropBeat?: number; usePlayhead?: boolean }
+  ) => {
+    const cleanName = file.name.replace(/\.[^.]+$/, '');
+    setAnalyzingFileName(file.name);
+    try {
+      const ctx = await audioEngine.init();
+      const arrBuf = await file.arrayBuffer();
+      const audioBuf = await decodeAudioFile(ctx, arrBuf);
+      const analysis = await analyzeAudioBufferTempoAndKey(audioBuf);
+
+      const bufId = uid('aud');
+      audioBufferRegistry.set(bufId, audioBuf);
+
+      // Always read fresh state after async decoding/analysis
+      const fresh = useStudioStore.getState();
+      const hadExistingClips = fresh.project.clips.length > 0;
+      const wasEmptyWorkspace = fresh.project.tracks.length === 0;
+      const currentBpb = getBeatsPerBar(fresh.project.timeSignature);
+
+      const startBeat = wasEmptyWorkspace
+        ? 0
+        : opts.usePlayhead
+          ? snapBeat(fresh.playheadBeat, fresh.gridDivision, fresh.snapEnabled)
+          : opts.dropBeat ?? 0;
+
+      const hasReliableBpm = analysis.bpmConfidence >= 0.12;
+      const hasReliableKey = analysis.hasHarmonicContent && analysis.keyConfidence >= 0.15;
+
+      let trackId = opts.targetTrackId;
+      if (trackId && !fresh.project.tracks.some((t) => t.id === trackId)) {
+        trackId = undefined;
+      }
+      if (!trackId && opts.usePlayhead) {
+        const selTrack = fresh.project.tracks.find((t) => t.id === fresh.selectedTrackId);
+        if (selTrack && ['voice', 'guitar', 'bass'].includes(selTrack.type)) {
+          trackId = selTrack.id;
+        }
+      }
+
+      const clipId = uid('clip');
+
+      if (!hadExistingClips) {
+        const previous = {
+          bpm: fresh.project.bpm,
+          key: fresh.project.key,
+          scale: fresh.project.scale,
+          loopEndBeat: fresh.project.loopEndBeat,
+        };
+        const nextBpm = hasReliableBpm ? analysis.bpm : fresh.project.bpm;
+        const nextKey = hasReliableKey ? analysis.key : fresh.project.key;
+        const nextScale = hasReliableKey ? analysis.scale : fresh.project.scale;
+        const durBeats = Math.max(0.5, secondsToBeats(audioBuf.duration, nextBpm));
+        const suggestedLoopEnd =
+          durBeats >= currentBpb * 2
+            ? clamp(Math.round(durBeats / currentBpb) * currentBpb, currentBpb * 4, currentBpb * 64)
+            : fresh.project.loopEndBeat;
+
+        // Apply project BPM/Key/Loop before inserting clip so clip beats align to grid
+        fresh.applyBeatAnalysis(
+          { bpm: nextBpm, key: nextKey, scale: nextScale, loopEndBeat: suggestedLoopEnd },
+          true
+        );
+
+        if (!trackId) {
+          trackId = useStudioStore
+            .getState()
+            .addTrack('voice', cleanName, { autoArm: false }).id;
+        }
+
+        useStudioStore.getState().addClip({
+          id: clipId,
+          trackId,
+          name: cleanName,
+          type: 'audio',
+          startBeat,
+          durationBeats: durBeats,
+          offsetSec: 0,
+          loopLengthBeats: 0,
+          gainDb: 0,
+          fadeInSec: 0,
+          fadeOutSec: 0,
+          audioBufferId: bufId,
+          detectedBpm: analysis.bpm,
+          detectedKey: analysis.key,
+          detectedScale: analysis.scale,
+          detectedBpmConfidence: analysis.bpmConfidence,
+          detectedKeyConfidence: analysis.keyConfidence,
+        });
+
+        useStudioStore.getState().setBeatAnalysisBanner({
+          clipId,
+          clipName: cleanName,
+          detectedBpm: analysis.bpm,
+          detectedKey: analysis.key,
+          detectedScale: analysis.scale,
+          bpmConfidence: analysis.bpmConfidence,
+          keyConfidence: analysis.keyConfidence,
+          hasHarmonicContent: analysis.hasHarmonicContent,
+          applied: hasReliableBpm || hasReliableKey,
+          previous,
+        });
+
+        if (hasReliableBpm && hasReliableKey) {
+          fresh.addToast(
+            `Beat ajustado: ${nextBpm} BPM · ${formatMusicalKeyEs(nextKey, nextScale)}`,
+            'success'
+          );
+        } else if (hasReliableBpm) {
+          fresh.addToast(`Tempo ajustado automáticamente: ${nextBpm} BPM`, 'success');
+        } else if (hasReliableKey) {
+          fresh.addToast(
+            `Tonalidad ajustada automáticamente: ${formatMusicalKeyEs(nextKey, nextScale)}`,
+            'success'
+          );
+        } else {
+          fresh.addToast(`Audio "${file.name}" importado`, 'success');
+        }
+      } else {
+        const durBeats = Math.max(0.5, secondsToBeats(audioBuf.duration, fresh.project.bpm));
+        if (!trackId) {
+          trackId = useStudioStore
+            .getState()
+            .addTrack('voice', cleanName, { autoArm: false }).id;
+        }
+
+        useStudioStore.getState().addClip({
+          id: clipId,
+          trackId,
+          name: cleanName,
+          type: 'audio',
+          startBeat,
+          durationBeats: durBeats,
+          offsetSec: 0,
+          loopLengthBeats: 0,
+          gainDb: 0,
+          fadeInSec: 0,
+          fadeOutSec: 0,
+          audioBufferId: bufId,
+          detectedBpm: analysis.bpm,
+          detectedKey: analysis.key,
+          detectedScale: analysis.scale,
+          detectedBpmConfidence: analysis.bpmConfidence,
+          detectedKeyConfidence: analysis.keyConfidence,
+        });
+
+        useStudioStore.getState().setBeatAnalysisBanner({
+          clipId,
+          clipName: cleanName,
+          detectedBpm: analysis.bpm,
+          detectedKey: analysis.key,
+          detectedScale: analysis.scale,
+          bpmConfidence: analysis.bpmConfidence,
+          keyConfidence: analysis.keyConfidence,
+          hasHarmonicContent: analysis.hasHarmonicContent,
+          applied: false,
+        });
+
+        const keyTag = hasReliableKey
+          ? ` · ${formatMusicalKeyShort(analysis.key, analysis.scale)}`
+          : '';
+        fresh.addToast(`Audio "${file.name}" importado (${analysis.bpm} BPM${keyTag})`, 'success');
+      }
+    } catch (err) {
+      console.error(err);
+      useStudioStore.getState().addToast(`No se pudo decodificar "${file.name}"`, 'error');
+    } finally {
+      setAnalyzingFileName(null);
+    }
+  };
+
   const handleFileDrop = async (e: React.DragEvent<HTMLDivElement>, targetTrackId?: string) => {
     e.preventDefault();
     e.stopPropagation();
     setDragOverTrackId(null);
+    setIsDraggingEmpty(false);
 
-    const files = Array.from(e.dataTransfer.files).filter((f) =>
-      /\.(wav|mp3|ogg|flac|m4a|webm)$/i.test(f.name) || f.type.startsWith('audio/')
+    const files = Array.from(e.dataTransfer.files).filter(
+      (f) => /\.(wav|mp3|ogg|flac|m4a|webm)$/i.test(f.name) || f.type.startsWith('audio/')
     );
     if (files.length === 0) return;
 
-    const ctx = await audioEngine.init();
     const scrollEl = timelineScrollRef.current;
     let dropBeat = 0;
     if (scrollEl) {
@@ -148,177 +340,231 @@ export const ArrangementView: React.FC = () => {
     }
 
     for (const file of files) {
-      try {
-        const arrBuf = await file.arrayBuffer();
-        const audioBuf = await decodeAudioFile(ctx, arrBuf);
-        const bufId = uid('aud');
-        audioBufferRegistry.set(bufId, audioBuf);
-
-        let trackId = targetTrackId;
-        if (!trackId) {
-          const newTrack = addTrack('voice', file.name.replace(/\.[^.]+$/, ''), { autoArm: false });
-          trackId = newTrack.id;
-        }
-        const durBeats = Math.max(0.5, secondsToBeats(audioBuf.duration, project.bpm));
-        addClip({
-          id: uid('clip'),
-          trackId,
-          name: file.name.replace(/\.[^.]+$/, ''),
-          type: 'audio',
-          startBeat: dropBeat,
-          durationBeats: durBeats,
-          offsetSec: 0,
-          loopLengthBeats: 0,
-          gainDb: 0,
-          fadeInSec: 0,
-          fadeOutSec: 0,
-          audioBufferId: bufId,
-        });
-        addToast(`Audio "${file.name}" importado`, 'success');
-      } catch (err) {
-        console.error(err);
-        addToast(`No se pudo decodificar "${file.name}"`, 'error');
-      }
+      await importAudioFile(file, { targetTrackId, dropBeat });
     }
   };
 
-  // Manual file import button inside toolbar
+  // Manual file import button inside toolbar or empty state
   const handleManualImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
-    const ctx = await audioEngine.init();
-    try {
-      const arr = await file.arrayBuffer();
-      const ab = await decodeAudioFile(ctx, arr);
-      const bufId = uid('aud');
-      audioBufferRegistry.set(bufId, ab);
-      let trackId = selectedTrackId;
-      const selTrack = project.tracks.find((t) => t.id === trackId);
-      if (!selTrack || !['voice', 'guitar', 'bass'].includes(selTrack.type)) {
-        trackId = addTrack('voice', file.name.replace(/\.[^.]+$/, ''), { autoArm: false }).id;
-      }
-      addClip({
-        id: uid('clip'),
-        trackId: trackId!,
-        name: file.name.replace(/\.[^.]+$/, ''),
-        type: 'audio',
-        startBeat: snapBeat(useStudioStore.getState().playheadBeat, gridDivision, snapEnabled),
-        durationBeats: Math.max(0.5, secondsToBeats(ab.duration, project.bpm)),
-        offsetSec: 0,
-        loopLengthBeats: 0,
-        gainDb: 0,
-        fadeInSec: 0,
-        fadeOutSec: 0,
-        audioBufferId: bufId,
-      });
-      addToast(`Audio "${file.name}" importado`, 'success');
-    } catch {
-      addToast('Formato de audio no compatible', 'error');
-    }
+    await importAudioFile(file, { usePlayhead: true });
   };
 
+  // Banner action handlers
+  const activeBannerBpm = beatAnalysisBanner
+    ? beatAnalysisBanner.applied
+      ? project.bpm
+      : beatAnalysisBanner.detectedBpm
+    : 120;
+
+  const handleBannerScaleBpm = (factor: 0.5 | 2) => {
+    if (!beatAnalysisBanner) return;
+    const baseBpm = beatAnalysisBanner.applied ? project.bpm : beatAnalysisBanner.detectedBpm;
+    const nextBpm = Math.round(baseBpm * factor);
+    if (nextBpm < 40 || nextBpm > 240) return;
+
+    const previous = beatAnalysisBanner.previous ?? {
+      bpm: project.bpm,
+      key: project.key,
+      scale: project.scale,
+      loopEndBeat: project.loopEndBeat,
+    };
+
+    const targetClip = project.clips.find((c) => c.id === beatAnalysisBanner.clipId);
+    let suggestedLoopEnd = project.loopEndBeat;
+    if (targetClip && targetClip.type === 'audio') {
+      const scaledDur = targetClip.durationBeats * (nextBpm / Math.max(20, project.bpm));
+      if (scaledDur >= bpb * 2) {
+        suggestedLoopEnd = clamp(Math.round(scaledDur / bpb) * bpb, bpb * 4, bpb * 64);
+      }
+    }
+
+    if (beatAnalysisBanner.applied) {
+      applyBeatAnalysis({ bpm: nextBpm, loopEndBeat: suggestedLoopEnd }, true);
+      setBeatAnalysisBanner({ ...beatAnalysisBanner, previous });
+    } else {
+      const hasKey =
+        beatAnalysisBanner.hasHarmonicContent && beatAnalysisBanner.keyConfidence >= 0.15;
+      applyBeatAnalysis(
+        {
+          bpm: nextBpm,
+          key: hasKey ? beatAnalysisBanner.detectedKey : project.key,
+          scale: hasKey ? beatAnalysisBanner.detectedScale : project.scale,
+          loopEndBeat: suggestedLoopEnd,
+        },
+        true
+      );
+      setBeatAnalysisBanner({ ...beatAnalysisBanner, applied: true, previous });
+    }
+    addToast(`Tempo ajustado a ${nextBpm} BPM`, 'info');
+  };
+
+  const handleBannerApply = () => {
+    if (!beatAnalysisBanner) return;
+    const previous = {
+      bpm: project.bpm,
+      key: project.key,
+      scale: project.scale,
+      loopEndBeat: project.loopEndBeat,
+    };
+    const hasKey =
+      beatAnalysisBanner.hasHarmonicContent && beatAnalysisBanner.keyConfidence >= 0.15;
+    const nextBpm = beatAnalysisBanner.detectedBpm;
+    const nextKey = hasKey ? beatAnalysisBanner.detectedKey : project.key;
+    const nextScale = hasKey ? beatAnalysisBanner.detectedScale : project.scale;
+    const targetClip = project.clips.find((c) => c.id === beatAnalysisBanner.clipId);
+    let suggestedLoopEnd = project.loopEndBeat;
+    if (targetClip && targetClip.type === 'audio') {
+      const scaledDur = targetClip.durationBeats * (nextBpm / Math.max(20, project.bpm));
+      if (scaledDur >= bpb * 2) {
+        suggestedLoopEnd = clamp(Math.round(scaledDur / bpb) * bpb, bpb * 4, bpb * 64);
+      }
+    }
+    applyBeatAnalysis(
+      { bpm: nextBpm, key: nextKey, scale: nextScale, loopEndBeat: suggestedLoopEnd },
+      true
+    );
+    setBeatAnalysisBanner({ ...beatAnalysisBanner, applied: true, previous });
+    addToast(
+      hasKey
+        ? `Proyecto sincronizado: ${nextBpm} BPM · ${formatMusicalKeyEs(nextKey, nextScale)}`
+        : `Proyecto sincronizado a ${nextBpm} BPM`,
+      'success'
+    );
+  };
+
+  const handleBannerRevert = () => {
+    if (!beatAnalysisBanner?.previous) return;
+    const prev = beatAnalysisBanner.previous;
+    applyBeatAnalysis(
+      {
+        bpm: prev.bpm,
+        key: prev.key,
+        scale: prev.scale,
+        loopEndBeat: prev.loopEndBeat,
+      },
+      true
+    );
+    setBeatAnalysisBanner({ ...beatAnalysisBanner, applied: false });
+    addToast(
+      `Ajustes revertidos: ${prev.bpm} BPM · ${formatMusicalKeyEs(prev.key, prev.scale)}`,
+      'info'
+    );
+  };
+
+  // Alternating phrase/bar shading + crisp bar & beat gridlines
   const gridStyle: React.CSSProperties = useMemo(() => {
     const barPx = bpb * zoomX;
     const beatPx = zoomX;
     return {
       width: timelineWidth,
-      backgroundImage: `linear-gradient(to right, #32323D 1px, transparent 1px), linear-gradient(to right, #1F1F26 1px, transparent 1px)`,
-      backgroundSize: `${barPx}px 100%, ${beatPx}px 100%`,
+      backgroundImage: [
+        `linear-gradient(to right, #31313d 1px, transparent 1px)`,
+        `linear-gradient(to right, #1d1d24 1px, transparent 1px)`,
+        `linear-gradient(to right, rgba(255,255,255,0.018) 0px, rgba(255,255,255,0.018) ${barPx}px, transparent ${barPx}px, transparent ${barPx * 2}px)`,
+      ].join(', '),
+      backgroundSize: `${barPx}px 100%, ${beatPx}px 100%, ${barPx * 2}px 100%`,
     };
   }, [bpb, zoomX, timelineWidth]);
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[#121214]">
+    <div className="flex-1 flex flex-col min-h-0 bg-[#101013] relative">
       {/* Timeline Sub-Toolbar */}
-      <div className="h-[34px] bg-[#16161A] border-b border-[#2A2A30] px-2.5 flex items-center justify-between gap-2 shrink-0">
+      <div className="h-[36px] bg-gradient-to-b from-[#1a1a20] to-[#141419] border-b border-[#272730] px-2.5 flex items-center justify-between gap-2 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
         <div className="flex items-center gap-1.5">
-          {/* Select / Slice */}
-          <button
-            onClick={() => setToolMode('select')}
-            title="Herramienta Selección"
-            className={`px-2 py-1 rounded text-[11px] flex items-center gap-1 font-medium transition-colors ${
-              toolMode === 'select'
-                ? 'bg-[#2C2C36] text-white border border-[#424250]'
-                : 'text-[#9A9AA6] hover:text-white hover:bg-[#22222A]'
-            }`}
-          >
-            <MousePointer2 size={12} /> Mover
-          </button>
-          <button
-            onClick={() => {
-              if (selectedClip) {
-                sliceClipAtBeat(
-                  selectedClip.id,
-                  snapBeat(useStudioStore.getState().playheadBeat, gridDivision, snapEnabled)
-                );
-              }
-              setToolMode(toolMode === 'slice' ? 'select' : 'slice');
-            }}
-            title="Cortar clip (S) — clic sobre un clip o corta en el playhead"
-            className={`px-2 py-1 rounded text-[11px] flex items-center gap-1 font-medium transition-colors ${
-              toolMode === 'slice'
-                ? 'bg-[#F12C18] text-white'
-                : 'text-[#9A9AA6] hover:text-white hover:bg-[#22222A]'
-            }`}
-          >
-            <Scissors size={12} /> Cortar
-          </button>
+          {/* Segmented Select / Slice control */}
+          <div className="flex items-center p-0.5 rounded-md bg-[#101014] border border-[#282832]">
+            <button
+              onClick={() => setToolMode('select')}
+              title="Herramienta Selección"
+              className={`px-2 py-0.5 rounded-[5px] text-[11px] flex items-center gap-1 font-semibold transition-all ${
+                toolMode === 'select'
+                  ? 'bg-[#2a2a35] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                  : 'text-[#8c8c9a] hover:text-white'
+              }`}
+            >
+              <MousePointer2 size={11.5} /> Mover
+            </button>
+            <button
+              onClick={() => {
+                if (selectedClip) {
+                  sliceClipAtBeat(
+                    selectedClip.id,
+                    snapBeat(useStudioStore.getState().playheadBeat, gridDivision, snapEnabled)
+                  );
+                }
+                setToolMode(toolMode === 'slice' ? 'select' : 'slice');
+              }}
+              title="Cortar clip (S) — clic sobre un clip o corta en el playhead"
+              className={`px-2 py-0.5 rounded-[5px] text-[11px] flex items-center gap-1 font-semibold transition-all ${
+                toolMode === 'slice'
+                  ? 'bg-[#F12C18] text-white shadow-sm'
+                  : 'text-[#8c8c9a] hover:text-white'
+              }`}
+            >
+              <Scissors size={11.5} /> Cortar
+            </button>
+          </div>
 
-          <div className="h-4 w-px bg-[#2A2A30] mx-0.5" />
+          <div className="h-4 w-px bg-[#292933] mx-0.5" />
 
-          {/* Snap + Grid */}
-          <button
-            onClick={() => setSnapEnabled(!snapEnabled)}
-            title="Imán (Snap a la grilla)"
-            className={`px-2 py-1 rounded text-[11px] flex items-center gap-1 font-medium transition-colors ${
-              snapEnabled
-                ? 'bg-[#3B82F6]/20 text-[#60A5FA] border border-[#3B82F6]/40'
-                : 'text-[#9A9AA6] hover:text-white hover:bg-[#22222A]'
-            }`}
-          >
-            <Magnet size={12} /> Snap
-          </button>
-          <select
-            value={gridDivision}
-            onChange={(e) => setGridDivision(parseFloat(e.target.value) as GridDivision)}
-            className="bg-[#202026] border border-[#2E2E36] rounded px-1.5 py-0.5 text-[10.5px] font-mono text-[#E0E0E8] outline-none cursor-pointer"
-            title="División de grilla"
-          >
-            {GRID_DIVISIONS.map((g) => (
-              <option key={g.value} value={g.value}>
-                {g.label}
-              </option>
-            ))}
-          </select>
+          {/* Grouped Snap + Grid */}
+          <div className="flex items-center rounded-md bg-[#101014] border border-[#282832] overflow-hidden">
+            <button
+              onClick={() => setSnapEnabled(!snapEnabled)}
+              title="Imán (Snap a la grilla)"
+              className={`px-2 py-1 text-[11px] flex items-center gap-1 font-semibold transition-colors ${
+                snapEnabled
+                  ? 'bg-[#3B82F6]/20 text-[#75b5ff]'
+                  : 'text-[#8c8c9a] hover:text-white hover:bg-[#1e1e26]'
+              }`}
+            >
+              <Magnet size={11.5} /> Snap
+            </button>
+            <div className="w-px h-4 bg-[#282832]" />
+            <select
+              value={gridDivision}
+              onChange={(e) => setGridDivision(parseFloat(e.target.value) as GridDivision)}
+              className="bg-transparent px-1.5 py-0.5 text-[10.5px] font-mono text-[#e4e4ec] outline-none cursor-pointer hover:bg-[#1c1c23]"
+              title="División de grilla"
+            >
+              {GRID_DIVISIONS.map((g) => (
+                <option key={g.value} value={g.value} className="bg-[#18181d]">
+                  {g.label}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <div className="h-4 w-px bg-[#2A2A30] mx-0.5" />
+          <div className="h-4 w-px bg-[#292933] mx-0.5" />
 
           {/* Clip / Track quick actions */}
           {selectedClip ? (
             <div className="hidden md:flex items-center gap-1.5">
               <span
                 title="Clic en vacío o Esc para seleccionar solo la pista"
-                className="px-1.5 py-0.5 rounded bg-[#23232C] border border-[#343440] text-[10px] font-medium text-[#E0E0E8] max-w-[115px] truncate"
+                className="px-2 py-0.5 rounded-md bg-[#202029] border border-[#32323e] text-[10.5px] font-semibold text-[#e6e6ee] max-w-[125px] truncate"
               >
                 {selectedClip.name}
               </span>
               <button
                 onClick={() => duplicateClip(selectedClip.id)}
                 title="Duplicar clip (Ctrl+D)"
-                className="p-1 rounded text-[#B8B8C4] hover:text-white hover:bg-[#26262E]"
+                className="p-1 rounded-md text-[#b8b8c4] hover:text-white hover:bg-[#262630] transition-colors"
               >
                 <Copy size={12} />
               </button>
               <button
                 onClick={() => deleteClip(selectedClip.id)}
                 title="Eliminar clip (Supr)"
-                className="p-1 rounded text-[#B8B8C4] hover:text-[#FF5A4A] hover:bg-[#F12C18]/15"
+                className="p-1 rounded-md text-[#b8b8c4] hover:text-[#ff6a5c] hover:bg-[#F12C18]/15 transition-colors"
               >
                 <Trash2 size={12} />
               </button>
               <div className="flex items-center gap-1.5 pl-1">
-                <span className="text-[10px] text-[#8E8E9A]">Ganancia:</span>
+                <span className="text-[10px] text-[#888896]">Ganancia:</span>
                 <input
                   type="range"
                   min={-24}
@@ -339,7 +585,7 @@ export const ArrangementView: React.FC = () => {
           ) : (
             selectedTrack && (
               <div className="hidden md:flex items-center gap-1.5">
-                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#22222B] border border-[#323240] text-[10.5px] font-semibold text-white max-w-[165px]">
+                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#202029] border border-[#32323e] text-[10.5px] font-semibold text-white max-w-[165px]">
                   <span
                     className="w-2 h-2 rounded-full shrink-0"
                     style={{ backgroundColor: selectedTrack.color }}
@@ -352,18 +598,18 @@ export const ArrangementView: React.FC = () => {
                     addToast('Pista duplicada', 'info');
                   }}
                   title="Duplicar pista (Ctrl+D)"
-                  className="p-1 rounded text-[#B8B8C4] hover:text-white hover:bg-[#26262E]"
+                  className="p-1 rounded-md text-[#b8b8c4] hover:text-white hover:bg-[#262630] transition-colors"
                 >
                   <Copy size={12} />
                 </button>
                 <button
                   onClick={() => deleteTrack(selectedTrack.id)}
                   title="Eliminar pista (Supr)"
-                  className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold text-[#FF8A7E] hover:text-white hover:bg-[#F12C18]/80 border border-[#F12C18]/35 transition-colors"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-[#ff8a7e] hover:text-white hover:bg-[#F12C18]/85 border border-[#F12C18]/35 transition-colors"
                 >
                   <Trash2 size={11} /> Eliminar
                 </button>
-                <span className="hidden xl:inline text-[9.5px] text-[#7A7A86] pl-0.5">
+                <span className="hidden xl:inline text-[9.5px] text-[#6d6d7a] pl-0.5">
                   Supr: borrar · ↑↓: cambiar
                 </span>
               </div>
@@ -376,28 +622,29 @@ export const ArrangementView: React.FC = () => {
           <button
             onClick={() => setModal('shortcuts', true)}
             title="Atajos de teclado (?)"
-            className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-[#222228] hover:bg-[#2C2C36] border border-[#2E2E36] text-[#D8D8E2] hover:text-white transition-colors"
+            className="daw-btn flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[#d8d8e2] hover:text-white"
           >
             <Keyboard size={12} />
             <span className="hidden lg:inline">Atajos</span>
           </button>
 
-          <label className="cursor-pointer flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-[#222228] hover:bg-[#2C2C36] border border-[#2E2E36] text-[#D8D8E2] transition-colors">
+          <label className="daw-btn cursor-pointer flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-[#f0f0f5] hover:text-white">
             <Upload size={11} />
             <span className="hidden sm:inline">Importar Audio</span>
             <input
               type="file"
               accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a"
               onChange={handleManualImport}
+              aria-label="Importar archivo de audio"
               className="hidden"
             />
           </label>
 
-          <div className="flex items-center gap-1 bg-[#121214] border border-[#2A2A30] rounded px-1.5 py-0.5">
+          <div className="flex items-center gap-1 bg-[#101014] border border-[#282832] rounded-md px-1.5 py-0.5">
             <button
               onClick={() => setZoomX(zoomX - 10)}
               title="Zoom horizontal -"
-              className="text-[#9A9AA6] hover:text-white p-0.5"
+              className="text-[#8e8e9c] hover:text-white p-0.5 transition-colors"
             >
               <ZoomOut size={12} />
             </button>
@@ -413,11 +660,11 @@ export const ArrangementView: React.FC = () => {
             <button
               onClick={() => setZoomX(zoomX + 10)}
               title="Zoom horizontal +"
-              className="text-[#9A9AA6] hover:text-white p-0.5"
+              className="text-[#8e8e9c] hover:text-white p-0.5 transition-colors"
             >
               <ZoomIn size={12} />
             </button>
-            <span className="text-[9.5px] font-mono text-[#7A7A86] pl-1 border-l border-[#2A2A30]">
+            <span className="text-[9.5px] font-mono text-[#737380] pl-1 border-l border-[#272731]">
               V
             </span>
             <input
@@ -435,17 +682,17 @@ export const ArrangementView: React.FC = () => {
       </div>
 
       {/* Main Split: Left Track Headers + Right Arrangement Timeline */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
+      <div className="flex-1 flex min-h-0 overflow-hidden relative">
         {/* LEFT COLUMN: Track Headers */}
         <div
           style={{ width: HEADER_WIDTH }}
-          className="shrink-0 bg-[#1A1A1E] border-r border-[#2A2A30] flex flex-col min-h-0"
+          className="shrink-0 bg-[#15151a] border-r border-[#26262f] flex flex-col min-h-0"
         >
           {/* Aligns with Ruler */}
-          <div className="h-[34px] px-2.5 flex items-center bg-[#18181C] border-b border-[#2A2A30] shrink-0">
+          <div className="h-[34px] px-2.5 flex items-center bg-gradient-to-b from-[#1b1b21] to-[#15151a] border-b border-[#272730] shrink-0">
             <button
               onClick={() => setModal('addTrack', true)}
-              className="w-full h-[24px] rounded bg-[#26262F] hover:bg-[#F12C18] border border-[#363642] hover:border-[#F12C18] text-[11px] font-semibold text-white flex items-center justify-center gap-1.5 transition-colors"
+              className="daw-btn w-full h-[24px] rounded-md text-[11px] font-semibold text-white flex items-center justify-center gap-1.5 hover:!border-[#F12C18]/70 hover:!bg-[#F12C18]/20"
             >
               <Plus size={13} /> Añadir Pista
             </button>
@@ -471,7 +718,7 @@ export const ArrangementView: React.FC = () => {
 
             <button
               onClick={() => setModal('addTrack', true)}
-              className="w-full h-11 flex items-center justify-center gap-1.5 text-[11px] font-medium text-[#7A7A86] hover:text-white hover:bg-[#22222A] border-b border-[#24242A] transition-colors"
+              className="w-full h-11 flex items-center justify-center gap-1.5 text-[11px] font-medium text-[#70707e] hover:text-white hover:bg-[#1e1e26] border-b border-[#202028] transition-colors"
             >
               <Plus size={13} /> Nueva pista de audio o instrumento
             </button>
@@ -482,10 +729,16 @@ export const ArrangementView: React.FC = () => {
         <div
           ref={timelineScrollRef}
           onScroll={() => syncVerticalScroll('timeline')}
-          onDragOver={(e) => e.preventDefault()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (project.tracks.length === 0) setIsDraggingEmpty(true);
+          }}
+          onDragLeave={(e) => {
+            if (e.currentTarget === e.target) setIsDraggingEmpty(false);
+          }}
           onDrop={(e) => handleFileDrop(e)}
           onClick={() => setSelectedClip(null)}
-          className="flex-1 overflow-auto relative bg-[#121214]"
+          className="flex-1 overflow-auto relative bg-[#101013]"
         >
           <div className="relative min-h-full" style={{ width: timelineWidth }}>
             {/* Sticky Ruler */}
@@ -515,9 +768,9 @@ export const ArrangementView: React.FC = () => {
                       onDrop={(e) => handleFileDrop(e, track.id)}
                       style={{
                         height: trackHeight,
-                        backgroundColor: !isDragOver && isSelected ? `${track.color}0E` : undefined,
+                        backgroundColor: !isDragOver && isSelected ? `${track.color}0D` : undefined,
                       }}
-                      className={`relative border-b border-[#2A2A30] transition-colors ${
+                      className={`relative border-b border-[#24242d] transition-colors ${
                         isDragOver ? 'bg-[#F12C18]/15' : ''
                       }`}
                     >
@@ -543,9 +796,9 @@ export const ArrangementView: React.FC = () => {
                             top: 4,
                             height: Math.max(36, trackHeight - 8),
                           }}
-                          className="absolute rounded-md border border-[#FF8577] bg-[#F12C18]/85 pointer-events-none z-20 overflow-hidden shadow-lg"
+                          className="absolute rounded-lg border border-[#ff9286] bg-gradient-to-b from-[#f12c18]/90 to-[#b41c0d]/85 pointer-events-none z-20 overflow-hidden shadow-lg"
                         >
-                          <div className="h-[18px] px-1.5 bg-[#C81E0E] text-[10px] font-bold text-white flex items-center gap-1">
+                          <div className="h-[18px] px-1.5 bg-[#9e1608]/80 text-[10px] font-bold text-white flex items-center gap-1">
                             <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
                             Grabando (reemplazando)...
                           </div>
@@ -553,8 +806,8 @@ export const ArrangementView: React.FC = () => {
                       )}
                       {isDragOver && (
                         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                          <span className="text-xs font-semibold text-[#FF6454] bg-[#121214]/90 px-3 py-1 rounded border border-[#F12C18]">
-                            Soltá el archivo de audio en "{track.name}"
+                          <span className="text-xs font-semibold text-[#ff7366] bg-[#101014]/92 px-3 py-1 rounded-md border border-[#F12C18]/70 shadow-lg">
+                            Soltá el beat/audio en "{track.name}"
                           </span>
                         </div>
                       )}
@@ -574,57 +827,103 @@ export const ArrangementView: React.FC = () => {
               {project.tracks.length === 0 ? (
                 <div
                   style={{ width: 'calc(100vw - 280px)' }}
-                  className="sticky left-0 min-h-[260px] flex flex-col items-center justify-center gap-3 px-6 py-10 text-center"
+                  className="sticky left-0 min-h-[268px] flex items-center justify-center px-6 py-7"
                 >
-                  <div className="space-y-1">
-                    <h2 className="text-sm font-bold text-[#F4F4F6]">Proyecto vacío</h2>
-                    <p className="text-xs text-[#8E8E9A] max-w-sm">
-                      Añadí una pista nueva o arrastrá un archivo <span className="font-mono text-[#C4C4CE]">.wav</span> / <span className="font-mono text-[#C4C4CE]">.mp3</span> acá para empezar desde cero.
-                    </p>
-                  </div>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setModal('addTrack', true);
-                    }}
-                    className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F12C18] hover:bg-[#FF3E29] text-white text-xs font-bold shadow-sm transition-colors"
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className={`w-full max-w-lg rounded-2xl border px-7 py-6 flex flex-col items-center text-center gap-4 transition-all duration-150 ${
+                      isDraggingEmpty
+                        ? 'bg-[#1c1314]/95 border-[#F12C18] shadow-[0_0_0_1px_rgba(241,44,24,0.35),0_16px_44px_rgba(241,44,24,0.16)] scale-[1.01]'
+                        : 'bg-gradient-to-b from-[#1a1a21]/96 to-[#131318]/98 border-[#2b2b36] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_18px_42px_rgba(0,0,0,0.48)]'
+                    }`}
                   >
-                    <Plus size={14} /> Añadir Pista
-                  </button>
-                  <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        addTrack('voice');
-                      }}
-                      className="px-2.5 py-1 rounded-md bg-[#1E1E26] hover:bg-[#2A2A35] border border-[#2F2F3B] text-[11px] font-medium text-[#D8D8E2] hover:text-white transition-colors"
+                    {/* Custom Onda Soundwave Mark */}
+                    <div
+                      className={`w-12 h-12 rounded-xl flex items-center justify-center border transition-colors ${
+                        isDraggingEmpty
+                          ? 'bg-[#F12C18] border-[#ff7a6d]/50 text-white'
+                          : 'bg-gradient-to-b from-[#251618] to-[#1a1214] border-[#F12C18]/35 text-[#ff5847]'
+                      }`}
                     >
-                      + Voz / Audio
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        addTrack('instrument');
-                      }}
-                      className="px-2.5 py-1 rounded-md bg-[#1E1E26] hover:bg-[#2A2A35] border border-[#2F2F3B] text-[11px] font-medium text-[#D8D8E2] hover:text-white transition-colors"
-                    >
-                      + Instrumento
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        addTrack('drums');
-                      }}
-                      className="px-2.5 py-1 rounded-md bg-[#1E1E26] hover:bg-[#2A2A35] border border-[#2F2F3B] text-[11px] font-medium text-[#D8D8E2] hover:text-white transition-colors"
-                    >
-                      + Drum Machine
-                    </button>
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                        <rect x="2.5" y="10" width="2.4" height="4" rx="1.2" fill="currentColor" opacity="0.65" />
+                        <rect x="6.7" y="6.5" width="2.4" height="11" rx="1.2" fill="currentColor" opacity="0.85" />
+                        <rect x="10.8" y="3" width="2.4" height="18" rx="1.2" fill="currentColor" />
+                        <rect x="14.9" y="7" width="2.4" height="10" rx="1.2" fill="currentColor" opacity="0.85" />
+                        <rect x="19.1" y="10" width="2.4" height="4" rx="1.2" fill="currentColor" opacity="0.65" />
+                      </svg>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <h2 className="text-[16px] font-bold tracking-tight text-white">
+                        {isDraggingEmpty ? 'Soltá tu beat acá' : 'Empezá tu próximo tema'}
+                      </h2>
+                      <p className="text-[12px] text-[#9696a6] max-w-md leading-relaxed">
+                        {isDraggingEmpty
+                          ? 'Onda Studio va a detectar el BPM y la tonalidad automáticamente.'
+                          : 'Cargá o arrastrá un beat (.wav / .mp3) y ajustamos el tempo y la tonalidad al instante, o arrancá desde cero.'}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 pt-0.5">
+                      <label className="daw-btn-primary cursor-pointer flex items-center gap-2 px-4 py-2 rounded-lg text-white text-xs font-bold">
+                        <Upload size={14} /> Importar Beat / Audio
+                        <input
+                          type="file"
+                          accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a"
+                          onChange={handleManualImport}
+                          aria-label="Importar Beat o Audio"
+                          className="hidden"
+                        />
+                      </label>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setModal('addTrack', true);
+                        }}
+                        className="daw-btn flex items-center gap-1.5 px-4 py-2 rounded-lg text-[#f2f2f7] text-xs font-semibold"
+                      >
+                        <Plus size={14} /> Añadir Pista
+                      </button>
+                    </div>
+
+                    <div className="w-full h-px bg-[#262630]" />
+
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          addTrack('voice');
+                        }}
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#1f1f27] hover:bg-[#2a2a35] border border-[#2f2f3b] text-[11px] font-medium text-[#d4d4e0] hover:text-white transition-colors"
+                      >
+                        <Mic size={11.5} className="text-[#F12C18]" /> Voz / Audio
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          addTrack('instrument');
+                        }}
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#1f1f27] hover:bg-[#2a2a35] border border-[#2f2f3b] text-[11px] font-medium text-[#d4d4e0] hover:text-white transition-colors"
+                      >
+                        <Piano size={11.5} className="text-[#3B82F6]" /> Instrumento
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          addTrack('drums');
+                        }}
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#1f1f27] hover:bg-[#2a2a35] border border-[#2f2f3b] text-[11px] font-medium text-[#d4d4e0] hover:text-white transition-colors"
+                      >
+                        <Drum size={11.5} className="text-[#F59E0B]" /> Drum Machine
+                      </button>
+                    </div>
                   </div>
                 </div>
               ) : (
                 /* Empty drop zone below tracks */
-                <div className="h-14 pt-3 pl-6 flex items-start text-xs text-[#5A5A66] pointer-events-none select-none">
-                  Arrastrá archivos .wav o .mp3 directamente a una pista
+                <div className="h-14 pt-3 pl-6 flex items-start text-xs text-[#595968] pointer-events-none select-none">
+                  Arrastrá un beat o audio .wav / .mp3 directamente a una pista
                 </div>
               )}
             </div>
@@ -632,12 +931,128 @@ export const ArrangementView: React.FC = () => {
             {/* Playhead (direct DOM transform at 60fps) */}
             <div
               ref={playheadRef}
-              className="absolute top-0 bottom-0 left-0 w-[1.5px] bg-[#F12C18] pointer-events-none z-30 will-change-transform"
+              className="absolute top-0 bottom-0 left-0 w-[1.5px] bg-[#F12C18] shadow-[0_0_8px_rgba(241,44,24,0.55)] pointer-events-none z-30 will-change-transform"
             >
-              <div className="w-2.5 h-2.5 -ml-[4.25px] bg-[#F12C18] rotate-45 -mt-1 rounded-[1px]" />
+              <svg
+                width="11"
+                height="12"
+                viewBox="0 0 11 12"
+                className="-ml-[4.75px] -mt-[1px] block drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]"
+              >
+                <path
+                  d="M0.5 1.5C0.5 0.95 0.95 0.5 1.5 0.5H9.5C10.05 0.5 10.5 0.95 10.5 1.5V6.6L5.5 11.4L0.5 6.6V1.5Z"
+                  fill="#F12C18"
+                />
+              </svg>
             </div>
           </div>
         </div>
+
+        {/* Non-blocking Beat Analyzing Indicator */}
+        {analyzingFileName && (
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 pointer-events-none animate-toast-in">
+            <div className="flex items-center gap-2.5 px-4 py-2 rounded-xl bg-[#16161d]/95 border border-[#343442] backdrop-blur-md shadow-[0_12px_32px_rgba(0,0,0,0.55)]">
+              <Loader2 size={14} className="text-[#F12C18] animate-spin shrink-0" />
+              <span className="text-xs font-semibold text-[#f4f4f6] whitespace-nowrap">
+                Analizando tempo y tonalidad de{' '}
+                <span className="text-[#ff8577] font-mono">
+                  {analyzingFileName.length > 26
+                    ? `${analyzingFileName.slice(0, 24)}…`
+                    : analyzingFileName}
+                </span>
+                …
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Post-Import Beat Analysis Banner */}
+        {!analyzingFileName && beatAnalysisBanner && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-300px)] animate-toast-in"
+          >
+            <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-gradient-to-b from-[#1e1e26]/96 to-[#14141a]/98 border border-[#333340] backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_12px_36px_rgba(0,0,0,0.58)]">
+              <div className="w-7 h-7 rounded-lg bg-[#10B981]/14 border border-[#10B981]/35 flex items-center justify-center text-[#34d399] shrink-0">
+                {beatAnalysisBanner.applied ? <Check size={14} /> : <Activity size={14} />}
+              </div>
+
+              <div className="flex flex-col leading-tight min-w-0">
+                <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-white whitespace-nowrap">
+                  <span className="font-mono text-[#ff6f61] tabular-nums">
+                    {activeBannerBpm} BPM
+                  </span>
+                  {beatAnalysisBanner.hasHarmonicContent &&
+                    beatAnalysisBanner.keyConfidence >= 0.15 && (
+                      <>
+                        <span className="text-[#4a4a58]">·</span>
+                        <span className="inline-flex items-center gap-1 text-[#f5f5f7]">
+                          <Music2 size={10.5} className="text-[#f59e0b]" />
+                          {formatMusicalKeyEs(
+                            beatAnalysisBanner.detectedKey,
+                            beatAnalysisBanner.detectedScale
+                          )}
+                        </span>
+                      </>
+                    )}
+                </div>
+                <span className="text-[10px] text-[#8f8fa0] truncate max-w-[260px]">
+                  {beatAnalysisBanner.applied
+                    ? 'Ajustado al proyecto · PitchTune sincronizado'
+                    : `Detectado en "${beatAnalysisBanner.clipName}"`}
+                </span>
+              </div>
+
+              <div className="h-6 w-px bg-[#2c2c38] mx-0.5 shrink-0" />
+
+              <div className="flex items-center gap-1 shrink-0">
+                {Math.round(activeBannerBpm * 0.5) >= 40 && (
+                  <button
+                    onClick={() => handleBannerScaleBpm(0.5)}
+                    title="Dividir tempo a la mitad (½×)"
+                    className="daw-btn px-2 py-1 rounded-md text-[10.5px] font-mono font-bold text-[#e2e2ec] hover:text-white"
+                  >
+                    ½×
+                  </button>
+                )}
+                {Math.round(activeBannerBpm * 2) <= 240 && (
+                  <button
+                    onClick={() => handleBannerScaleBpm(2)}
+                    title="Duplicar tempo (2× — ideal para trap half-time)"
+                    className="daw-btn px-2 py-1 rounded-md text-[10.5px] font-mono font-bold text-[#e2e2ec] hover:text-white"
+                  >
+                    2×
+                  </button>
+                )}
+
+                {beatAnalysisBanner.applied && beatAnalysisBanner.previous ? (
+                  <button
+                    onClick={handleBannerRevert}
+                    title={`Volver a ${beatAnalysisBanner.previous.bpm} BPM · ${formatMusicalKeyEs(beatAnalysisBanner.previous.key, beatAnalysisBanner.previous.scale)}`}
+                    className="daw-btn flex items-center gap-1 px-2.5 py-1 rounded-md text-[10.5px] font-semibold text-[#e6e6f0] hover:text-white ml-0.5"
+                  >
+                    <RotateCcw size={11} /> Revertir
+                  </button>
+                ) : (
+                  <button
+                    onClick={handleBannerApply}
+                    className="daw-btn-primary flex items-center gap-1 px-2.5 py-1 rounded-md text-[10.5px] font-bold text-white ml-0.5"
+                  >
+                    <Check size={11} /> Aplicar al proyecto
+                  </button>
+                )}
+
+                <button
+                  onClick={() => setBeatAnalysisBanner(null)}
+                  title="Cerrar aviso"
+                  className="p-1 rounded-md text-[#7e7e8d] hover:text-white hover:bg-[#2a2a36] transition-colors ml-0.5"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
