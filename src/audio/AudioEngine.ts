@@ -577,6 +577,24 @@ class AudioEngineImpl {
     return this.sampleSpectrum(this.masterAnalyserL, numBars);
   }
 
+  getMasterWaveform(out: Float32Array): void {
+    if (!this.masterAnalyserL) {
+      out.fill(0);
+      return;
+    }
+    this.masterAnalyserL.getFloatTimeDomainData(this.meterBufL);
+    const step = Math.max(1, Math.floor(this.meterBufL.length / out.length));
+    for (let i = 0; i < out.length; i++) {
+      out[i] = this.meterBufL[Math.min(this.meterBufL.length - 1, i * step)];
+    }
+  }
+
+  private getActiveDrumTrack(proj: ProjectData): Track | null {
+    const selId = useStudioStore.getState().selectedTrackId;
+    const sel = selId ? proj.tracks.find((t) => t.id === selId && t.type === 'drums') : null;
+    return sel || proj.tracks.find((t) => t.type === 'drums') || null;
+  }
+
   private sampleSpectrum(analyser: AnalyserNode, numBars: number): number[] {
     analyser.getByteFrequencyData(this.specBuf);
     const out = new Array<number>(numBars);
@@ -765,7 +783,18 @@ class AudioEngineImpl {
       const proj = store.project;
       const currentBeat = this.getCurrentBeat();
 
-      if (proj.loopEnabled && !this.isRecording && currentBeat >= proj.loopEndBeat) {
+      if (store.transportMode === 'pattern' && !this.isRecording) {
+        const dmTrack = this.getActiveDrumTrack(proj);
+        const patBeats = (dmTrack?.drumMachine.stepCount || 16) * 0.25;
+        if (currentBeat >= patBeats) {
+          this.playStartBeat = 0;
+          this.playStartCtxTime = this.ctx.currentTime + 0.01;
+          this.lastScheduledBeat = -0.0001;
+          this.emitPlayhead(0);
+        } else {
+          this.emitPlayhead(currentBeat);
+        }
+      } else if (proj.loopEnabled && !this.isRecording && currentBeat >= proj.loopEndBeat) {
         this.playStartBeat = proj.loopStartBeat;
         this.playStartCtxTime = this.ctx.currentTime + 0.01;
         this.lastScheduledBeat = proj.loopStartBeat - 0.0001;
@@ -792,7 +821,22 @@ class AudioEngineImpl {
       let winStart = this.lastScheduledBeat;
       let winEnd = horizonBeat;
 
-      if (proj.loopEnabled && !this.isRecording && winEnd >= proj.loopEndBeat) {
+      if (useStudioStore.getState().transportMode === 'pattern' && !this.isRecording) {
+        const dmTrack = this.getActiveDrumTrack(proj);
+        const patBeats = (dmTrack?.drumMachine.stepCount || 16) * 0.25;
+        if (winEnd >= patBeats) {
+          this.scheduleWindow(ctx, proj, winStart, patBeats);
+          const overflow = winEnd - patBeats;
+          this.playStartBeat = 0;
+          this.playStartCtxTime =
+            ctx.currentTime + beatsToSeconds(Math.max(0, patBeats - nowBeat), bpm);
+          winStart = -0.0001;
+          winEnd = overflow;
+          this.scheduleWindow(ctx, proj, winStart, winEnd);
+          this.lastScheduledBeat = winEnd;
+          return;
+        }
+      } else if (proj.loopEnabled && !this.isRecording && winEnd >= proj.loopEndBeat) {
         this.scheduleWindow(ctx, proj, winStart, proj.loopEndBeat);
         const overflow = winEnd - proj.loopEndBeat;
         this.playStartBeat = proj.loopStartBeat;
@@ -866,6 +910,28 @@ class AudioEngineImpl {
       if (!audible) continue;
       if (this.isRecording && this.recTrackIds.includes(track.id)) continue;
 
+      if (useStudioStore.getState().transportMode === 'pattern' && !this.isRecording) {
+        const dmTrack = this.getActiveDrumTrack(proj);
+        if (dmTrack && track.id === dmTrack.id) {
+          const patBeats = (dmTrack.drumMachine.stepCount || 16) * 0.25;
+          const virtualClip: Clip = {
+            id: '__pat__',
+            trackId: dmTrack.id,
+            name: 'Patrón',
+            type: 'drum',
+            startBeat: 0,
+            durationBeats: patBeats,
+            offsetSec: 0,
+            loopLengthBeats: patBeats,
+            gainDb: 0,
+            fadeInSec: 0,
+            fadeOutSec: 0,
+            drumPatternId: dmTrack.drumMachine.activePattern,
+          };
+          this.scheduleClipInWindow(ctx, proj, dmTrack, graph.inputGain, virtualClip, fromBeat, toBeat, false);
+        }
+        continue;
+      }
       const trackClips = proj.clips.filter((c) => c.trackId === track.id);
       for (const clip of trackClips) {
         this.scheduleClipInWindow(ctx, proj, track, graph.inputGain, clip, fromBeat, toBeat, false);
@@ -975,19 +1041,23 @@ class AudioEngineImpl {
       const stepBeats = 0.25; // 16th notes
       const hasDrumSolo = track.drumMachine.sounds.some((s) => s.solo);
 
+      const numSteps = track.drumMachine.stepCount || 16;
+      const swingNorm = clamp((track.drumMachine.swing ?? 0) / 100, 0, 0.75);
       const firstStepBeat = Math.max(clipStart, Math.floor(Math.max(0, fromBeat) / stepBeats) * stepBeats);
       for (let b = firstStepBeat; b < Math.min(clipEnd, toBeat); b += stepBeats) {
         const isFirst = b === 0 && fromBeat < 0;
         if (!(isFirst || (b > fromBeat && b <= toBeat))) continue;
-        const stepIdx = Math.floor(((b - clipStart) / stepBeats) + 0.0001) % 16;
-        const t = toTime(b);
+        const stepIdx = Math.floor(((b - clipStart) / stepBeats) + 0.0001) % numSteps;
+        const swingOffsetBeats = stepIdx % 2 === 1 ? stepBeats * swingNorm * 0.48 : 0;
+        const t = toTime(b + swingOffsetBeats);
         const gainMul = dbToGain(clip.gainDb);
 
         for (const sound of track.drumMachine.sounds) {
           if (sound.muted || (hasDrumSolo && !sound.solo)) continue;
           const row = pattern[sound.id];
           if (row && row[stepIdx]) {
-            triggerDrumSound(ctx, dest, track.drumMachine.kit, sound, t, gainMul, track.drumMachine.kickStyle);
+            const stepVel = track.drumMachine.velocities?.[patId]?.[sound.id]?.[stepIdx] ?? 1.0;
+            triggerDrumSound(ctx, dest, track.drumMachine.kit, sound, t, gainMul * stepVel, track.drumMachine.kickStyle);
           }
         }
       }

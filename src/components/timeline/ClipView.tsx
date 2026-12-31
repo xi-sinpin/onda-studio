@@ -14,7 +14,7 @@ interface ClipViewProps {
   selected: boolean;
 }
 
-export const ClipView: React.FC<ClipViewProps> = ({
+const ClipViewInner: React.FC<ClipViewProps> = ({
   clip,
   track,
   zoomX,
@@ -28,16 +28,23 @@ export const ClipView: React.FC<ClipViewProps> = ({
   const setSelectedClip = useStudioStore((s) => s.setSelectedClip);
   const setSelectedTrack = useStudioStore((s) => s.setSelectedTrack);
   const updateClip = useStudioStore((s) => s.updateClip);
+  const deleteClip = useStudioStore((s) => s.deleteClip);
   const sliceClipAtBeat = useStudioStore((s) => s.sliceClipAtBeat);
   const pushHistory = useStudioStore((s) => s.pushHistory);
   const setActiveDockTab = useStudioStore((s) => s.setActiveDockTab);
 
+  const elRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const width = Math.max(10, Math.round(clip.durationBeats * zoomX));
-  const clipHeight = Math.max(36, trackHeight - 8);
-  const waveHeight = clipHeight - 19;
+  const clipHeight = Math.max(36, trackHeight - 6);
+  const waveHeight = clipHeight - 17;
 
-  // Render real waveform (audio), mini-notes (MIDI), or drum pattern hits
+  const patId = clip.drumPatternId || track.drumMachine.activePattern;
+  const drumPattern = clip.type === 'drum' ? track.drumMachine.patterns[patId] : undefined;
+  const stepCount = track.drumMachine.stepCount || 16;
+
+  // Render real waveform (audio), mini-notes (MIDI), or drum pattern hits.
+  // Deliberately excludes `clip.startBeat` so horizontal dragging NEVER redraws the canvas.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -56,8 +63,7 @@ export const ClipView: React.FC<ClipViewProps> = ({
       const totalDurSec = buf.duration;
       const cycleBeats = clip.loopLengthBeats > 0 ? clip.loopLengthBeats : clip.durationBeats;
 
-      // Subtle zero-crossing baseline
-      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillStyle = 'rgba(255,255,255,0.09)';
       ctx.fillRect(0, Math.round(midY), width, 1);
 
       for (let x = 0; x < width; x++) {
@@ -72,17 +78,14 @@ export const ClipView: React.FC<ClipViewProps> = ({
         const yTop = midY - hi * (midY - 2);
         const yBot = midY - lo * (midY - 2);
         const span = Math.max(1, yBot - yTop);
-        // Translucent outer peak halo
         ctx.fillStyle = `${track.color}88`;
         ctx.fillRect(x, yTop, 1, span);
-        // Crisp inner core
         const coreTop = midY - hi * 0.68 * (midY - 2);
         const coreBot = midY - lo * 0.68 * (midY - 2);
-        ctx.fillStyle = `${track.color}F2`;
+        ctx.fillStyle = `${track.color}F5`;
         ctx.fillRect(x, coreTop, 1, Math.max(1, coreBot - coreTop));
       }
 
-      // Draw loop cycle dividers
       if (clip.loopLengthBeats > 0) {
         ctx.strokeStyle = 'rgba(255,255,255,0.28)';
         ctx.setLineDash([3, 3]);
@@ -104,29 +107,21 @@ export const ClipView: React.FC<ClipViewProps> = ({
       }
       const span = Math.max(12, maxP - minP + 4);
       const baseP = minP - 2;
-      ctx.fillStyle = `${track.color}F0`;
+      ctx.fillStyle = '#7de6b8';
       for (const n of clip.notes) {
         const nx = n.startBeat * zoomX;
         const nw = Math.max(3, n.durationBeats * zoomX - 1);
         const ny = waveHeight - ((n.pitch - baseP) / span) * (waveHeight - 6) - 4;
-        ctx.beginPath();
-        if (ctx.roundRect) {
-          ctx.roundRect(nx, ny, nw, 3.8, 1.5);
-          ctx.fill();
-        } else {
-          ctx.fillRect(nx, ny, nw, 3.8);
-        }
+        ctx.fillRect(nx, ny, nw, 3.6);
       }
-    } else if (clip.type === 'drum') {
-      const patId = clip.drumPatternId || track.drumMachine.activePattern;
-      const pattern = track.drumMachine.patterns[patId];
-      if (!pattern) return;
+    } else if (clip.type === 'drum' && drumPattern) {
       const sounds = track.drumMachine.sounds;
       const rowH = Math.max(3, (waveHeight - 4) / sounds.length);
-      const cycleBeats = clip.loopLengthBeats > 0 ? clip.loopLengthBeats : 4;
+      const defaultCycle = stepCount * 0.25;
+      const cycleBeats = clip.loopLengthBeats > 0 ? clip.loopLengthBeats : defaultCycle;
       const numCycles = Math.ceil(clip.durationBeats / cycleBeats);
 
-      ctx.fillStyle = `${track.color}F0`;
+      ctx.fillStyle = `${track.color}F2`;
       for (let cyc = 0; cyc < numCycles; cyc++) {
         if (cyc > 0) {
           ctx.strokeStyle = 'rgba(255,255,255,0.22)';
@@ -136,9 +131,9 @@ export const ClipView: React.FC<ClipViewProps> = ({
           ctx.stroke();
         }
         sounds.forEach((s, rIdx) => {
-          const row = pattern[s.id];
+          const row = drumPattern[s.id];
           if (!row) return;
-          for (let step = 0; step < 16; step++) {
+          for (let step = 0; step < stepCount; step++) {
             if (!row[step]) continue;
             const b = cyc * cycleBeats + step * 0.25;
             if (b >= clip.durationBeats) break;
@@ -150,9 +145,28 @@ export const ClipView: React.FC<ClipViewProps> = ({
         });
       }
     }
-  }, [clip, track, width, waveHeight, zoomX, bpm]);
+  }, [
+    clip.type,
+    clip.audioBufferId,
+    clip.gainDb,
+    clip.loopLengthBeats,
+    clip.durationBeats,
+    clip.offsetSec,
+    clip.reversed,
+    clip.notes,
+    drumPattern,
+    track.drumMachine.sounds,
+    track.color,
+    stepCount,
+    width,
+    waveHeight,
+    zoomX,
+    bpm,
+  ]);
 
+  // 120fps direct-DOM GPU translate drag — ZERO React re-renders during drag!
   const handleClipPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
     e.stopPropagation();
     setSelectedTrack(track.id, true);
     setSelectedClip(clip.id);
@@ -166,22 +180,28 @@ export const ClipView: React.FC<ClipViewProps> = ({
 
     const startX = e.clientX;
     const initStart = clip.startBeat;
+    let latestBeat = initStart;
     let moved = false;
 
     const onMove = (ev: PointerEvent) => {
       const dBeats = (ev.clientX - startX) / zoomX;
-      if (Math.abs(dBeats) > 0.04 && !moved) {
+      if (!moved && Math.abs(ev.clientX - startX) > 3) {
         moved = true;
-        pushHistory();
       }
       if (moved) {
-        const nextStart = snapBeat(Math.max(0, initStart + dBeats), gridDivision, snapEnabled);
-        updateClip(clip.id, { startBeat: nextStart }, false);
+        latestBeat = snapBeat(Math.max(0, initStart + dBeats), gridDivision, snapEnabled);
+        if (elRef.current) {
+          elRef.current.style.transform = `translate3d(${latestBeat * zoomX}px, 0, 0)`;
+        }
       }
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      if (moved && Math.abs(latestBeat - initStart) > 0.0001) {
+        pushHistory();
+        updateClip(clip.id, { startBeat: latestBeat }, false);
+      }
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -278,41 +298,48 @@ export const ClipView: React.FC<ClipViewProps> = ({
 
   return (
     <div
+      ref={elRef}
       onPointerDown={handleClipPointerDown}
       onClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        deleteClip(clip.id);
+      }}
       onDoubleClick={(e) => {
         e.stopPropagation();
         setSelectedTrack(track.id, true);
         setSelectedClip(clip.id);
-        setActiveDockTab(clip.type === 'drum' ? 'instrument' : 'editor');
+        setActiveDockTab(clip.type === 'drum' ? 'channel-rack' : 'editor');
       }}
       style={{
-        left: clip.startBeat * zoomX,
+        left: 0,
+        transform: `translate3d(${clip.startBeat * zoomX}px, 0, 0)`,
         width,
         height: clipHeight,
-        top: 4,
-        borderColor: selected ? 'rgba(255,255,255,0.92)' : `${track.color}88`,
-        background: `linear-gradient(180deg, ${track.color}2a 0%, ${track.color}16 100%)`,
+        top: 3,
+        borderColor: selected ? '#ffd0a6' : `${track.color}99`,
+        background: `linear-gradient(180deg, ${track.color}30 0%, ${track.color}18 100%)`,
       }}
-      className={`absolute rounded-lg border overflow-hidden group select-none transition-shadow ${
+      className={`absolute rounded-[5px] border overflow-hidden group select-none will-change-transform ${
         toolMode === 'slice' ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
       } ${
         selected
-          ? 'shadow-[0_0_0_1px_rgba(255,255,255,0.45),0_6px_18px_rgba(0,0,0,0.45)] z-10'
-          : 'shadow-[0_2px_8px_rgba(0,0,0,0.3)] z-[5]'
+          ? 'shadow-[0_0_0_1px_rgba(255,160,76,0.65),0_6px_16px_rgba(0,0,0,0.5)] z-10'
+          : 'shadow-[0_2px_6px_rgba(0,0,0,0.38)] z-[5]'
       }`}
     >
-      {/* Header strip */}
+      {/* FL-style Header bar */}
       <div
         style={{
-          background: `linear-gradient(180deg, ${track.color}E0 0%, ${track.color}B8 100%)`,
-          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.22)',
+          background: `linear-gradient(180deg, ${track.color}EE 0%, ${track.color}BE 100%)`,
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28)',
         }}
-        className="h-[19px] px-1.5 pr-5 flex items-center gap-1.5 text-[10px] font-bold text-white leading-none"
+        className="h-[17px] px-1.5 pr-5 flex items-center gap-1.5 text-[9.5px] font-bold text-[#101318] leading-none"
       >
-        <span className="truncate drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]">{clip.name}</span>
-        {clip.detectedBpm && width >= 145 && (
-          <span className="px-1 py-[1.5px] rounded bg-black/32 border border-white/15 font-mono text-[8.5px] font-semibold text-white/95 leading-none shrink-0">
+        <span className="truncate font-extrabold">{clip.name}</span>
+        {clip.detectedBpm && width >= 140 && (
+          <span className="px-1 py-[1px] rounded bg-black/28 font-mono text-[8px] font-bold text-white leading-none shrink-0">
             {clip.detectedBpm}
             {clip.detectedKey &&
               clip.detectedScale &&
@@ -321,7 +348,7 @@ export const ClipView: React.FC<ClipViewProps> = ({
           </span>
         )}
         {clip.gainDb !== 0 && (
-          <span className="font-mono text-[8.5px] opacity-90 shrink-0 ml-auto">
+          <span className="font-mono text-[8px] font-bold opacity-85 shrink-0 ml-auto">
             {clip.gainDb > 0 ? `+${clip.gainDb.toFixed(0)}` : clip.gainDb.toFixed(0)}dB
           </span>
         )}
@@ -331,26 +358,14 @@ export const ClipView: React.FC<ClipViewProps> = ({
       <div className="relative" style={{ height: waveHeight }}>
         <canvas ref={canvasRef} width={width} height={waveHeight} className="block" />
 
-        {/* Fade In / Out SVG shade overlays */}
         {fadeInPx > 2 && (
           <svg
             className="absolute left-0 top-0 pointer-events-none"
             width={fadeInPx}
             height={waveHeight}
           >
-            <polygon
-              points={`0,0 ${fadeInPx},0 0,${waveHeight}`}
-              fill="rgba(18,18,20,0.62)"
-            />
-            <line
-              x1={0}
-              y1={waveHeight}
-              x2={fadeInPx}
-              y2={0}
-              stroke="#FFFFFF"
-              strokeWidth={1.2}
-              strokeOpacity={0.8}
-            />
+            <polygon points={`0,0 ${fadeInPx},0 0,${waveHeight}`} fill="rgba(16,19,24,0.65)" />
+            <line x1={0} y1={waveHeight} x2={fadeInPx} y2={0} stroke="#fff" strokeWidth={1.2} strokeOpacity={0.8} />
           </svg>
         )}
         {fadeOutPx > 2 && (
@@ -359,19 +374,8 @@ export const ClipView: React.FC<ClipViewProps> = ({
             width={fadeOutPx}
             height={waveHeight}
           >
-            <polygon
-              points={`0,0 ${fadeOutPx},0 ${fadeOutPx},${waveHeight}`}
-              fill="rgba(18,18,20,0.62)"
-            />
-            <line
-              x1={0}
-              y1={0}
-              x2={fadeOutPx}
-              y2={waveHeight}
-              stroke="#FFFFFF"
-              strokeWidth={1.2}
-              strokeOpacity={0.8}
-            />
+            <polygon points={`0,0 ${fadeOutPx},0 ${fadeOutPx},${waveHeight}`} fill="rgba(16,19,24,0.65)" />
+            <line x1={0} y1={0} x2={fadeOutPx} y2={waveHeight} stroke="#fff" strokeWidth={1.2} strokeOpacity={0.8} />
           </svg>
         )}
       </div>
@@ -383,37 +387,39 @@ export const ClipView: React.FC<ClipViewProps> = ({
             onPointerDown={(e) => handleFade(e, 'in')}
             style={{ left: Math.max(0, fadeInPx) }}
             title="Arrastrá para Fade In"
-            className="absolute top-[18px] w-2.5 h-2.5 rounded-full bg-white border border-black opacity-0 group-hover:opacity-100 cursor-ew-resize z-20 -translate-x-1"
+            className="absolute top-[16px] w-2.5 h-2.5 rounded-full bg-white border border-black opacity-0 group-hover:opacity-100 cursor-ew-resize z-20 -translate-x-1"
           />
           <div
             onPointerDown={(e) => handleFade(e, 'out')}
             style={{ right: Math.max(0, fadeOutPx) }}
             title="Arrastrá para Fade Out"
-            className="absolute top-[18px] w-2.5 h-2.5 rounded-full bg-white border border-black opacity-0 group-hover:opacity-100 cursor-ew-resize z-20 translate-x-1"
+            className="absolute top-[16px] w-2.5 h-2.5 rounded-full bg-white border border-black opacity-0 group-hover:opacity-100 cursor-ew-resize z-20 translate-x-1"
           />
         </>
       )}
 
-      {/* Loop handle (top-right corner) */}
+      {/* Loop handle */}
       <div
         onPointerDown={handleLoopExtend}
         title="Arrastrá para repetir/loopear este clip"
-        className="absolute top-0 right-0 w-4 h-[18px] flex items-center justify-center bg-black/25 hover:bg-black/50 cursor-ew-resize z-20"
+        className="absolute top-0 right-0 w-4 h-[17px] flex items-center justify-center bg-black/22 hover:bg-black/45 cursor-ew-resize z-20"
       >
-        <Repeat2 size={10} className="text-white" />
+        <Repeat2 size={9.5} className="text-white" />
       </div>
 
       {/* Left & Right trim handles */}
       <div
         onPointerDown={(e) => handleTrim(e, 'left')}
         title="Recortar inicio"
-        className="absolute left-0 top-[18px] bottom-0 w-1.5 cursor-ew-resize hover:bg-white/40 z-10"
+        className="absolute left-0 top-[17px] bottom-0 w-1.5 cursor-ew-resize hover:bg-white/40 z-10"
       />
       <div
         onPointerDown={(e) => handleTrim(e, 'right')}
         title="Recortar/Estirar fin"
-        className="absolute right-0 top-[18px] bottom-0 w-1.5 cursor-ew-resize hover:bg-white/40 z-10"
+        className="absolute right-0 top-[17px] bottom-0 w-1.5 cursor-ew-resize hover:bg-white/40 z-10"
       />
     </div>
   );
 };
+
+export const ClipView = React.memo(ClipViewInner);

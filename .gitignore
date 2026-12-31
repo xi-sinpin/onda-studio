@@ -10,6 +10,8 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+release-artifacts
+build/icon-256.png
 *.local
 
 # Editor directories and files

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Plus, Sparkles, Trash2, Volume2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { BarChart3, Plus, Sparkles, Trash2, Volume2 } from 'lucide-react';
 import type { DrumKitId, KickStyleId, Track } from '../../types/studio';
 import { useStudioStore } from '../../store/useStudioStore';
 import {
@@ -9,83 +9,222 @@ import {
   KICK_STYLES,
 } from '../../audio/instruments/DrumEngine';
 import { audioEngine } from '../../audio/AudioEngine';
+import { clamp } from '../../utils/music';
 
 export const DrumMachineView: React.FC<{ track: Track }> = ({ track }) => {
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const setDrumKit = useStudioStore((s) => s.setDrumKit);
   const setDrumKickStyle = useStudioStore((s) => s.setDrumKickStyle);
+  const setDrumSwing = useStudioStore((s) => s.setDrumSwing);
+  const setDrumStepCount = useStudioStore((s) => s.setDrumStepCount);
+  const setDrumStep = useStudioStore((s) => s.setDrumStep);
+  const fillDrumRow = useStudioStore((s) => s.fillDrumRow);
+  const setDrumStepVelocity = useStudioStore((s) => s.setDrumStepVelocity);
   const applyDrumGroovePreset = useStudioStore((s) => s.applyDrumGroovePreset);
   const setDrumActivePattern = useStudioStore((s) => s.setDrumActivePattern);
-  const toggleDrumStep = useStudioStore((s) => s.toggleDrumStep);
   const clearDrumPattern = useStudioStore((s) => s.clearDrumPattern);
   const updateDrumSound = useStudioStore((s) => s.updateDrumSound);
   const insertDrumClipAtPlayhead = useStudioStore((s) => s.insertDrumClipAtPlayhead);
+  const pushHistory = useStudioStore((s) => s.pushHistory);
+  const setHintText = useStudioStore((s) => s.setHintText);
   const addToast = useStudioStore((s) => s.addToast);
 
-  const [currentStep, setCurrentStep] = useState(-1);
+  const [selectedSoundId, setSelectedSoundId] = useState<string>(
+    track.drumMachine.sounds[0]?.id ?? 'kick'
+  );
+  const [showGraph, setShowGraph] = useState(false);
 
-  useEffect(() => {
-    if (!isPlaying) {
-      setCurrentStep(-1);
-      return;
-    }
-    return audioEngine.subscribePlayhead((beat) => {
-      setCurrentStep(Math.floor(beat / 0.25) % 16);
-    });
-  }, [isPlaying]);
+  const ledStripRef = useRef<HTMLDivElement | null>(null);
+  const paintModeRef = useRef<'none' | 'on' | 'off'>('none');
+  const velDragRef = useRef<boolean>(false);
 
   const dm = track.drumMachine;
-  const activePat = dm.patterns[dm.activePattern];
+  const stepCount = dm.stepCount || 16;
+  const swing = dm.swing ?? 0;
+  const activePat = dm.patterns[dm.activePattern] || {};
   const activeKick = dm.kickStyle || KICK_STYLES[0].id;
+  const activeVels = dm.velocities?.[dm.activePattern] || {};
+
+  // Zero-re-render playhead LED indicator updated directly via DOM
+  useEffect(() => {
+    const paint = (beat: number) => {
+      const strip = ledStripRef.current;
+      if (!strip) return;
+      const step = isPlaying ? Math.floor(beat / 0.25) % stepCount : -1;
+      const nodes = strip.children;
+      for (let i = 0; i < nodes.length; i++) {
+        const el = nodes[i] as HTMLElement;
+        if (i === step) {
+          el.style.backgroundColor = '#ff8f32';
+          el.style.boxShadow = '0 0 8px rgba(255,143,50,0.85)';
+        } else {
+          el.style.backgroundColor = Math.floor(i / 4) % 2 === 0 ? '#2b323d' : '#3a2c30';
+          el.style.boxShadow = 'none';
+        }
+      }
+    };
+    paint(useStudioStore.getState().playheadBeat);
+    if (!isPlaying) return;
+    return audioEngine.subscribePlayhead(paint);
+  }, [isPlaying, stepCount]);
+
+  // Global pointerup clears swipe paint / velocity drag mode
+  useEffect(() => {
+    const onUp = () => {
+      paintModeRef.current = 'none';
+      velDragRef.current = false;
+    };
+    window.addEventListener('pointerup', onUp);
+    return () => window.removeEventListener('pointerup', onUp);
+  }, []);
+
+  const stepIndices = Array.from({ length: stepCount }, (_, i) => i);
+  const selectedSound =
+    dm.sounds.find((s) => s.id === selectedSoundId) || dm.sounds[0];
+
+  const handleStepPointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    soundId: string,
+    stepIdx: number,
+    isLit: boolean
+  ) => {
+    e.preventDefault();
+    setSelectedSoundId(soundId);
+    pushHistory();
+    if (e.button === 2) {
+      paintModeRef.current = 'off';
+      setDrumStep(track.id, dm.activePattern, soundId, stepIdx, false);
+    } else {
+      const nextState = !isLit;
+      paintModeRef.current = nextState ? 'on' : 'off';
+      setDrumStep(track.id, dm.activePattern, soundId, stepIdx, nextState);
+      if (nextState) audioEngine.triggerLiveDrum(track.id, soundId);
+    }
+  };
+
+  const handleStepPointerEnter = (soundId: string, stepIdx: number, isLit: boolean) => {
+    if (paintModeRef.current === 'none') return;
+    const target = paintModeRef.current === 'on';
+    if (isLit === target) return;
+    setDrumStep(track.id, dm.activePattern, soundId, stepIdx, target);
+    if (target) audioEngine.triggerLiveDrum(track.id, soundId);
+  };
+
+  const handleVelAdjust = (e: React.PointerEvent<HTMLDivElement>, stepIdx: number) => {
+    if (!selectedSound) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const norm = clamp(1 - (e.clientY - rect.top) / rect.height, 0.08, 1);
+    const vel = 0.1 + norm * 1.15;
+    setDrumStepVelocity(track.id, dm.activePattern, selectedSound.id, stepIdx, vel);
+  };
 
   return (
-    <div className="h-full bg-[#121216] flex flex-col">
-      {/* Top bar: Kit, 10 Kicks, Groove Presets, Pattern A-H, Insert/Clear */}
-      <div className="px-3 py-1.5 bg-gradient-to-b from-[#1d1d26] to-[#16161d] border-b border-[#2A2A34] flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1">
-            <span className="text-[10.5px] font-bold text-[#9A9AA6]">Kit:</span>
-            <select
-              value={dm.kit}
-              onChange={(e) => setDrumKit(track.id, e.target.value as DrumKitId)}
-              className="bg-[#0f0f14] border border-[#30303E] rounded-md px-2 py-0.5 text-[11px] font-semibold text-white outline-none cursor-pointer"
-            >
-              {DRUM_KITS.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.name}
-                </option>
-              ))}
-            </select>
+    <div
+      className="h-full bg-[#1d2229] flex flex-col select-none"
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {/* Channel Rack Top Header */}
+      <div className="px-2.5 py-1 bg-gradient-to-b from-[#2f3641] to-[#232831] border-b border-[#12151a] flex flex-wrap items-center justify-between gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Pattern Selector A-H */}
+          <div className="flex items-center gap-0.5 bg-[#161a20] border border-[#12151a] rounded p-0.5">
+            {DRUM_PATTERN_IDS.map((pid) => (
+              <button
+                key={pid}
+                onClick={() => setDrumActivePattern(track.id, pid)}
+                onMouseEnter={() => setHintText(`Cambiar a Patrón ${pid}`)}
+                className={`w-5 h-5 rounded-[3px] text-[9.5px] font-mono font-bold transition-colors ${
+                  dm.activePattern === pid
+                    ? 'bg-[#ff7a1a] text-[#140a02] shadow-[0_0_8px_rgba(255,122,26,0.5)]'
+                    : 'text-[#9aa4b3] hover:text-white hover:bg-[#2a313c]'
+                }`}
+              >
+                {pid}
+              </button>
+            ))}
           </div>
 
-          <div className="flex items-center gap-1">
-            <span className="text-[10.5px] font-bold text-[#F59E0B]">Kick:</span>
+          {/* Kit Selector */}
+          <select
+            value={dm.kit}
+            onChange={(e) => setDrumKit(track.id, e.target.value as DrumKitId)}
+            onMouseEnter={() => setHintText('Seleccionar kit de batería (8 kits)')}
+            className="bg-[#161a20] border border-[#343c49] rounded px-1.5 py-0.5 text-[10.5px] font-semibold text-white outline-none cursor-pointer"
+          >
+            {DRUM_KITS.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.name}
+              </option>
+            ))}
+          </select>
+
+          {/* Kick Selector + preview */}
+          <div className="flex items-center gap-0.5">
             <select
               value={activeKick}
               onChange={(e) => {
-                const next = e.target.value as KickStyleId;
-                setDrumKickStyle(track.id, next);
+                setDrumKickStyle(track.id, e.target.value as KickStyleId);
                 audioEngine.triggerLiveDrum(track.id, 'kick');
               }}
-              className="bg-[#0f0f14] border border-[#F59E0B]/45 rounded-md px-2 py-0.5 text-[11px] font-semibold text-white outline-none cursor-pointer"
+              onMouseEnter={() => setHintText('Elegir estilo de Kick (10 sintetizados pro)')}
+              className="bg-[#161a20] border border-[#ff7a1a]/50 rounded px-1.5 py-0.5 text-[10.5px] font-semibold text-[#ffd0a6] outline-none cursor-pointer max-w-[140px]"
             >
               {KICK_STYLES.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.name} ({k.tag})
+                <option key={k.id} value={k.id} className="bg-[#1b1f26] text-white">
+                  Kick: {k.name}
                 </option>
               ))}
             </select>
             <button
               onClick={() => audioEngine.triggerLiveDrum(track.id, 'kick')}
-              title="Escuchar Kick seleccionado"
-              className="p-1 rounded bg-[#F59E0B]/20 hover:bg-[#F59E0B] text-[#F59E0B] hover:text-[#121214] transition-colors"
+              title="Escuchar Kick"
+              className="p-1 rounded bg-[#ff7a1a]/20 hover:bg-[#ff7a1a] text-[#ff9138] hover:text-[#12151a] transition-colors"
             >
-              <Volume2 size={11} />
+              <Volume2 size={10} />
             </button>
           </div>
 
+          {/* Swing control */}
+          <div
+            className="flex items-center gap-1.5 bg-[#161a20] border border-[#343c49] rounded px-2 py-0.5"
+            onMouseEnter={() => setHintText('Swing real: desplaza pasos impares para groove humano')}
+          >
+            <span className="text-[9.5px] font-bold text-[#ffb877]">SWING</span>
+            <input
+              type="range"
+              min={0}
+              max={75}
+              step={1}
+              value={swing}
+              onChange={(e) => setDrumSwing(track.id, parseInt(e.target.value, 10))}
+              className="bl-slider bl-slider-accent w-14"
+            />
+            <span className="text-[9.5px] font-mono text-white w-7 text-right tabular-nums">
+              {swing}%
+            </span>
+          </div>
+
+          {/* 16 / 32 Steps toggle */}
+          <div className="flex items-center bg-[#161a20] border border-[#343c49] rounded overflow-hidden">
+            {([16, 32] as const).map((cnt) => (
+              <button
+                key={cnt}
+                onClick={() => setDrumStepCount(track.id, cnt)}
+                onMouseEnter={() => setHintText(`Secuenciador de ${cnt} pasos`)}
+                className={`px-1.5 py-0.5 text-[9.5px] font-mono font-bold transition-colors ${
+                  stepCount === cnt
+                    ? 'bg-[#7ce838] text-[#11190b]'
+                    : 'text-[#8e99a8] hover:text-white'
+                }`}
+              >
+                {cnt}
+              </button>
+            ))}
+          </div>
+
+          {/* Groove Presets */}
           <div className="flex items-center gap-1">
-            <Sparkles size={11} className="text-[#06B6D4]" />
+            <Sparkles size={10.5} className="text-[#65cea0]" />
             <select
               defaultValue=""
               onChange={(e) => {
@@ -102,84 +241,117 @@ export const DrumMachineView: React.FC<{ track: Track }> = ({ track }) => {
                 addToast(`Groove "${preset.name}" cargado en Patrón ${dm.activePattern}`, 'success');
                 e.target.value = '';
               }}
-              className="bg-[#0f0f14] border border-[#06B6D4]/40 rounded-md px-2 py-0.5 text-[11px] font-semibold text-[#67E8F9] outline-none cursor-pointer"
+              className="bg-[#161a20] border border-[#65cea0]/45 rounded px-1.5 py-0.5 text-[10.5px] font-semibold text-[#7de6b8] outline-none cursor-pointer"
             >
-              <option value="" className="bg-[#18181f]">
-                Cargar Groove...
+              <option value="" className="bg-[#1b1f26]">
+                Groove...
               </option>
               {DRUM_GROOVE_PRESETS.map((g) => (
-                <option key={g.id} value={g.id} className="bg-[#18181f] text-white">
+                <option key={g.id} value={g.id} className="bg-[#1b1f26] text-white">
                   {g.name}
                 </option>
               ))}
             </select>
           </div>
-
-          <div className="h-4 w-px bg-[#2A2A34]" />
-
-          <div className="flex items-center gap-0.5">
-            {DRUM_PATTERN_IDS.map((pid) => (
-              <button
-                key={pid}
-                onClick={() => setDrumActivePattern(track.id, pid)}
-                className={`w-5 h-5 rounded text-[10px] font-mono font-bold transition-colors ${
-                  dm.activePattern === pid
-                    ? 'bg-[#F12C18] text-white shadow-[0_0_8px_rgba(241,44,24,0.45)]'
-                    : 'bg-[#23232D] text-[#9A9AA6] hover:text-white'
-                }`}
-              >
-                {pid}
-              </button>
-            ))}
-          </div>
         </div>
 
         <div className="flex items-center gap-1.5">
           <button
-            onClick={() => clearDrumPattern(track.id, dm.activePattern)}
-            className="flex items-center gap-1 px-2 py-1 rounded-md bg-[#23232B] hover:bg-[#32323E] text-[10.5px] font-semibold text-[#D8D8E2]"
+            onClick={() => setShowGraph((v) => !v)}
+            onMouseEnter={() => setHintText('Graph Editor: esculpir velocidad por paso')}
+            className={`flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border transition-colors ${
+              showGraph
+                ? 'bg-[#65cea0]/25 border-[#65cea0] text-[#8ef0c4]'
+                : 'bg-[#2a313c] border-[#15181e] text-[#c2cbd9] hover:text-white'
+            }`}
           >
-            <Trash2 size={11} /> Limpiar
+            <BarChart3 size={11} /> Graph (Vel)
+          </button>
+          <button
+            onClick={() => clearDrumPattern(track.id, dm.activePattern)}
+            title="Limpiar patrón actual"
+            className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#2a313c] hover:bg-[#384150] border border-[#15181e] text-[10px] font-semibold text-[#cfd7e3]"
+          >
+            <Trash2 size={10.5} /> Limpiar
           </button>
           <button
             onClick={() => insertDrumClipAtPlayhead(track.id)}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F59E0B] hover:bg-[#FBBF24] text-[#121214] text-[10.5px] font-extrabold transition-colors"
+            className="daw-btn-primary flex items-center gap-1 px-2.5 py-0.5 rounded text-[10px] font-extrabold text-[#160b03]"
           >
-            <Plus size={12} /> Insertar {dm.activePattern}
+            <Plus size={11} /> Playlist ({dm.activePattern})
           </button>
         </div>
       </div>
 
-      {/* 16-step sequencer grid */}
-      <div className="flex-1 overflow-auto px-3 py-2">
-        <div className="min-w-[780px] space-y-1">
+      {/* Main Channel Rack Matrix */}
+      <div className="flex-1 min-h-0 overflow-auto px-2.5 py-1.5">
+        <div
+          className="space-y-1"
+          style={{ minWidth: stepCount === 32 ? 1080 : 760 }}
+        >
+          {/* Direct-DOM Step Playhead LED Strip */}
+          <div className="flex items-center gap-1.5 pb-0.5">
+            <div className="w-[272px] shrink-0 text-[9px] font-mono text-[#7c8798] px-1 flex justify-between">
+              <span>LED · VOL · PAN</span>
+              <span>Clic izq: pintar · Der: borrar</span>
+            </div>
+            <div
+              ref={ledStripRef}
+              className="flex-1 grid gap-[3px]"
+              style={{ gridTemplateColumns: `repeat(${stepCount}, minmax(0, 1fr))` }}
+            >
+              {stepIndices.map((idx) => (
+                <div
+                  key={idx}
+                  data-step-col={idx}
+                  className="h-[5px] rounded-full transition-colors"
+                  style={{
+                    backgroundColor: Math.floor(idx / 4) % 2 === 0 ? '#2b323d' : '#3a2c30',
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Channel Rows */}
           {dm.sounds.map((sound) => {
-            const row = activePat[sound.id] || new Array(16).fill(false);
+            const row = activePat[sound.id] || [];
+            const isSelRow = selectedSound?.id === sound.id;
             const isKick = sound.id === 'kick';
             return (
               <div key={sound.id} className="flex items-center gap-1.5">
-                {/* Sound controls */}
+                {/* Left FL Channel Header */}
                 <div
-                  className={`w-[260px] shrink-0 flex items-center gap-1.5 border rounded-md px-2 py-1 ${
-                    isKick
-                      ? 'bg-[#211b18] border-[#F59E0B]/35'
-                      : 'bg-[#191920] border-[#292934]'
+                  className={`w-[272px] shrink-0 flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border transition-colors ${
+                    isSelRow
+                      ? 'bg-[#2c3440] border-[#ff7a1a]/65'
+                      : 'bg-[#232831] border-[#14171d] hover:border-[#37404f]'
                   }`}
                 >
+                  {/* Lime-Green Mute LED */}
                   <button
-                    onClick={() => audioEngine.triggerLiveDrum(track.id, sound.id)}
-                    title={`Probar ${sound.name}`}
-                    className={`p-1 rounded transition-colors ${
-                      isKick
-                        ? 'bg-[#F59E0B]/20 hover:bg-[#F59E0B] text-[#F59E0B] hover:text-[#121214]'
-                        : 'bg-[#262631] hover:bg-[#F59E0B] hover:text-[#121214] text-[#D8D8E2]'
+                    onClick={() => updateDrumSound(track.id, sound.id, { muted: !sound.muted })}
+                    title={sound.muted ? 'Activar canal' : 'Silenciar canal'}
+                    className="w-3.5 h-3.5 rounded-full bg-[#14171d] border border-[#0b0d10] flex items-center justify-center shrink-0"
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        sound.muted ? 'bg-[#363d48]' : 'fl-led-green'
+                      }`}
+                    />
+                  </button>
+
+                  {/* Solo */}
+                  <button
+                    onClick={() => updateDrumSound(track.id, sound.id, { solo: !sound.solo })}
+                    className={`w-3.5 h-4 rounded-[2px] text-[7.5px] font-bold shrink-0 ${
+                      sound.solo ? 'bg-[#3B82F6] text-white' : 'bg-[#171b22] text-[#7c8796]'
                     }`}
                   >
-                    <Volume2 size={10} />
+                    S
                   </button>
-                  <span className="text-[10px] font-bold text-white w-11 truncate">
-                    {sound.shortName}
-                  </span>
+
+                  {/* Vol & Pan mini sliders */}
                   <input
                     type="range"
                     min={0}
@@ -189,8 +361,8 @@ export const DrumMachineView: React.FC<{ track: Track }> = ({ track }) => {
                     onChange={(e) =>
                       updateDrumSound(track.id, sound.id, { volume: parseFloat(e.target.value) })
                     }
-                    title={`Volumen: ${Math.round(sound.volume * 100)}%`}
-                    className="bl-slider w-12"
+                    title={`Volumen ${sound.name}: ${Math.round(sound.volume * 100)}%`}
+                    className="bl-slider w-10 shrink-0"
                   />
                   <input
                     type="range"
@@ -202,61 +374,68 @@ export const DrumMachineView: React.FC<{ track: Track }> = ({ track }) => {
                       updateDrumSound(track.id, sound.id, { pan: parseFloat(e.target.value) })
                     }
                     title={`Paneo: ${sound.pan.toFixed(2)}`}
-                    className="bl-slider w-10"
+                    className="bl-slider w-8 shrink-0"
                   />
-                  <input
-                    type="range"
-                    min={-12}
-                    max={12}
-                    step={1}
-                    value={sound.pitch}
-                    onChange={(e) =>
-                      updateDrumSound(track.id, sound.id, { pitch: parseInt(e.target.value, 10) })
-                    }
-                    title={`Pitch: ${sound.pitch} st`}
-                    className="bl-slider w-10"
-                  />
+
+                  {/* Beveled Channel Button (FL signature) */}
                   <button
-                    onClick={() => updateDrumSound(track.id, sound.id, { muted: !sound.muted })}
-                    className={`w-4 h-4 rounded text-[8.5px] font-bold ${
-                      sound.muted ? 'bg-[#F59E0B] text-black' : 'bg-[#282834] text-[#8E8E9A]'
+                    onClick={() => {
+                      setSelectedSoundId(sound.id);
+                      audioEngine.triggerLiveDrum(track.id, sound.id);
+                    }}
+                    title={`Probar y seleccionar ${sound.name} para Graph Editor`}
+                    className={`flex-1 h-[22px] rounded-[3px] px-1.5 text-[10px] font-bold text-left truncate border transition-all active:brightness-125 ${
+                      isKick
+                        ? 'bg-gradient-to-b from-[#49382d] to-[#32261f] border-[#6e4c36] text-[#ffd4a6]'
+                        : isSelRow
+                          ? 'bg-gradient-to-b from-[#3d4654] to-[#2c333f] border-[#606c80] text-white'
+                          : 'bg-gradient-to-b from-[#353d4a] to-[#272d36] border-[#15181e] text-[#dce2ec]'
                     }`}
                   >
-                    M
+                    {sound.shortName}
+                  </button>
+
+                  {/* 1-Click FL Row Fill pills */}
+                  <button
+                    onClick={() => fillDrumRow(track.id, dm.activePattern, sound.id, 2)}
+                    onMouseEnter={() => setHintText(`Rellenar ${sound.shortName} cada 2 pasos`)}
+                    className="px-1 h-[18px] rounded-[2px] bg-[#1a1e24] hover:bg-[#ff7a1a] hover:text-[#12151a] border border-[#2d3542] text-[8px] font-mono font-bold text-[#9ca7b8] shrink-0"
+                  >
+                    2p
                   </button>
                   <button
-                    onClick={() => updateDrumSound(track.id, sound.id, { solo: !sound.solo })}
-                    className={`w-4 h-4 rounded text-[8.5px] font-bold ${
-                      sound.solo ? 'bg-[#3B82F6] text-white' : 'bg-[#282834] text-[#8E8E9A]'
-                    }`}
+                    onClick={() => fillDrumRow(track.id, dm.activePattern, sound.id, 4)}
+                    onMouseEnter={() => setHintText(`Rellenar ${sound.shortName} cada 4 pasos`)}
+                    className="px-1 h-[18px] rounded-[2px] bg-[#1a1e24] hover:bg-[#7ce838] hover:text-[#11190b] border border-[#2d3542] text-[8px] font-mono font-bold text-[#9ca7b8] shrink-0"
                   >
-                    S
+                    4p
                   </button>
                 </div>
 
-                {/* 16 steps */}
-                <div className="flex-1 grid grid-cols-16 gap-1">
-                  {row.map((on, stepIdx) => {
-                    const isBeatGroup = Math.floor(stepIdx / 4) % 2 === 1;
-                    const isNow = stepIdx === currentStep;
-                    const activeClass = isKick
-                      ? 'bg-gradient-to-b from-[#FBBF24] to-[#D97706] border-[#FDE68A] shadow-[0_0_10px_rgba(245,158,11,0.42)]'
-                      : 'bg-gradient-to-b from-[#FF4C39] to-[#D9200E] border-[#FF8577] shadow-[0_0_10px_rgba(241,44,24,0.4)]';
+                {/* 2-Tone 4-Step Beveled Sequencer Grid */}
+                <div
+                  className="flex-1 grid gap-[3px]"
+                  style={{ gridTemplateColumns: `repeat(${stepCount}, minmax(0, 1fr))` }}
+                >
+                  {stepIndices.map((stepIdx) => {
+                    const isLit = Boolean(row[stepIdx]);
+                    const isGroupB = Math.floor(stepIdx / 4) % 2 === 1;
+                    const vel = activeVels[sound.id]?.[stepIdx] ?? 1.0;
+                    const btnClass = isLit
+                      ? isGroupB
+                        ? 'fl-step-on-b'
+                        : 'fl-step-on-a'
+                      : isGroupB
+                        ? 'fl-step-b'
+                        : 'fl-step-a';
                     return (
                       <button
                         key={stepIdx}
-                        onClick={() => {
-                          toggleDrumStep(track.id, dm.activePattern, sound.id, stepIdx);
-                          if (!on) audioEngine.triggerLiveDrum(track.id, sound.id);
-                        }}
-                        className={`h-[26px] rounded-[4px] border transition-all ${
-                          on
-                            ? activeClass
-                            : isBeatGroup
-                              ? 'bg-[#252530] border-[#323240] hover:bg-[#313140]'
-                              : 'bg-[#1b1b23] border-[#292934] hover:bg-[#272733]'
-                        } ${isNow ? 'ring-2 ring-white/90 brightness-125' : ''}`}
-                        title={`${sound.shortName} · Paso ${stepIdx + 1}`}
+                        onPointerDown={(e) => handleStepPointerDown(e, sound.id, stepIdx, isLit)}
+                        onPointerEnter={() => handleStepPointerEnter(sound.id, stepIdx, isLit)}
+                        style={{ opacity: isLit ? clamp(0.45 + vel * 0.55, 0.45, 1) : 1 }}
+                        className={`h-[24px] rounded-[3px] transition-transform active:scale-95 ${btnClass}`}
+                        title={`${sound.shortName} · Paso ${stepIdx + 1} · Vel ${Math.round(vel * 100)}%`}
                       />
                     );
                   })}
@@ -264,6 +443,62 @@ export const DrumMachineView: React.FC<{ track: Track }> = ({ track }) => {
               </div>
             );
           })}
+
+          {/* Inline Graph Editor (Per-Step Velocity Bars) */}
+          {showGraph && selectedSound && (
+            <div className="flex items-stretch gap-1.5 pt-1.5 border-t border-[#12151a]">
+              <div className="w-[272px] shrink-0 bg-[#1a1f26] border border-[#2c3442] rounded-[4px] px-2 py-1 flex flex-col justify-between">
+                <div className="flex items-center justify-between">
+                  <span className="text-[9.5px] font-bold text-[#65cea0] uppercase tracking-wider">
+                    Graph · Velocity
+                  </span>
+                  <span className="text-[10px] font-mono font-bold text-white">
+                    {selectedSound.shortName}
+                  </span>
+                </div>
+                <span className="text-[8.5px] text-[#7c8798]">
+                  Arrastrá sobre las barras para acentuar golpes (10%–125%)
+                </span>
+              </div>
+              <div
+                className="flex-1 h-[48px] bg-[#14181e] border border-[#2c3442] rounded-[4px] p-1 grid gap-[3px]"
+                style={{ gridTemplateColumns: `repeat(${stepCount}, minmax(0, 1fr))` }}
+              >
+                {stepIndices.map((stepIdx) => {
+                  const isLit = Boolean((activePat[selectedSound.id] || [])[stepIdx]);
+                  const vel = activeVels[selectedSound.id]?.[stepIdx] ?? 1.0;
+                  const pct = Math.round(((vel - 0.1) / 1.15) * 100);
+                  return (
+                    <div
+                      key={stepIdx}
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        pushHistory();
+                        velDragRef.current = true;
+                        handleVelAdjust(e, stepIdx);
+                      }}
+                      onPointerMove={(e) => {
+                        if (!velDragRef.current) return;
+                        handleVelAdjust(e, stepIdx);
+                      }}
+                      className="h-full flex items-end justify-center cursor-ns-resize bg-[#1c222b]/80 rounded-[2px] overflow-hidden"
+                      title={`Paso ${stepIdx + 1}: ${Math.round(vel * 100)}%`}
+                    >
+                      <div
+                        className="w-full rounded-t-[2px] transition-[height] duration-75"
+                        style={{
+                          height: `${Math.max(8, pct)}%`,
+                          background: isLit
+                            ? 'linear-gradient(180deg, #9cf5cb 0%, #65cea0 100%)'
+                            : 'rgba(101, 206, 160, 0.25)',
+                        }}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -4,12 +4,16 @@ import {
   Check,
   Copy,
   Drum,
+  GitBranch,
   Keyboard,
   Loader2,
   Magnet,
   Mic,
+  MonitorDown,
   MousePointer2,
   Music2,
+  Navigation,
+  Paintbrush,
   Piano,
   Plus,
   RotateCcw,
@@ -42,7 +46,7 @@ import { AutomationLaneCanvas, AutomationLaneHeader } from './AutomationLane';
 import { Ruler } from './Ruler';
 import { ClipView } from './ClipView';
 
-const HEADER_WIDTH = 280;
+const HEADER_WIDTH = 224;
 
 export const ArrangementView: React.FC = () => {
   const project = useStudioStore((s) => s.project);
@@ -65,10 +69,15 @@ export const ArrangementView: React.FC = () => {
   const addTrack = useStudioStore((s) => s.addTrack);
   const duplicateTrack = useStudioStore((s) => s.duplicateTrack);
   const deleteTrack = useStudioStore((s) => s.deleteTrack);
+  const addClip = useStudioStore((s) => s.addClip);
   const updateClip = useStudioStore((s) => s.updateClip);
   const duplicateClip = useStudioStore((s) => s.duplicateClip);
+  const makeClipUnique = useStudioStore((s) => s.makeClipUnique);
   const deleteClip = useStudioStore((s) => s.deleteClip);
   const sliceClipAtBeat = useStudioStore((s) => s.sliceClipAtBeat);
+  const pushHistory = useStudioStore((s) => s.pushHistory);
+  const setActiveDockTab = useStudioStore((s) => s.setActiveDockTab);
+  const setHintText = useStudioStore((s) => s.setHintText);
   const applyBeatAnalysis = useStudioStore((s) => s.applyBeatAnalysis);
   const setBeatAnalysisBanner = useStudioStore((s) => s.setBeatAnalysisBanner);
   const addToast = useStudioStore((s) => s.addToast);
@@ -77,10 +86,14 @@ export const ArrangementView: React.FC = () => {
   const [dragOverTrackId, setDragOverTrackId] = useState<string | null>(null);
   const [isDraggingEmpty, setIsDraggingEmpty] = useState(false);
   const [analyzingFileName, setAnalyzingFileName] = useState<string | null>(null);
+  const [followPlayhead, setFollowPlayhead] = useState(false);
   const playheadRef = useRef<HTMLDivElement | null>(null);
   const recPreviewRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const headersScrollRef = useRef<HTMLDivElement | null>(null);
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
+  const paintingTrackRef = useRef<string | null>(null);
+  const followRef = useRef(followPlayhead);
+  followRef.current = followPlayhead;
 
   const bpb = getBeatsPerBar(project.timeSignature);
   const trackHeight = Math.round(78 * zoomY);
@@ -112,7 +125,16 @@ export const ArrangementView: React.FC = () => {
   useEffect(() => {
     const move = (beat: number) => {
       if (playheadRef.current) {
-        playheadRef.current.style.transform = `translateX(${beat * zoomX}px)`;
+        playheadRef.current.style.transform = `translate3d(${beat * zoomX}px, 0, 0)`;
+      }
+      if (followRef.current && useStudioStore.getState().isPlaying && timelineScrollRef.current) {
+        const el = timelineScrollRef.current;
+        const px = beat * zoomX;
+        if (px > el.scrollLeft + el.clientWidth * 0.85) {
+          el.scrollLeft = Math.max(0, px - el.clientWidth * 0.15);
+        } else if (px < el.scrollLeft) {
+          el.scrollLeft = Math.max(0, px - 24);
+        }
       }
       const rec = audioEngine.getRecordingState();
       if (rec.isRecording) {
@@ -137,6 +159,110 @@ export const ArrangementView: React.FC = () => {
       unsubStore();
     };
   }, [zoomX]);
+
+  // Ctrl + Wheel cursor-anchored horizontal zoom + global brush release
+  useEffect(() => {
+    const el = timelineScrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const state = useStudioStore.getState();
+      const rect = el.getBoundingClientRect();
+      const cursorX = e.clientX - rect.left;
+      const anchorBeat = (el.scrollLeft + cursorX) / state.zoomX;
+      const nextZoom = clamp(state.zoomX + (e.deltaY < 0 ? 12 : -12), 16, 180);
+      state.setZoomX(nextZoom);
+      el.scrollLeft = Math.max(0, anchorBeat * nextZoom - cursorX);
+    };
+    const onUp = () => {
+      paintingTrackRef.current = null;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, []);
+
+  const handleTimelinePanPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button === 1 || (e.button === 0 && e.altKey)) {
+      const el = timelineScrollRef.current;
+      if (!el) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const sx = e.clientX;
+      const sy = e.clientY;
+      const sl = el.scrollLeft;
+      const st = el.scrollTop;
+      const onMove = (ev: PointerEvent) => {
+        el.scrollLeft = Math.max(0, sl - (ev.clientX - sx));
+        el.scrollTop = Math.max(0, st - (ev.clientY - sy));
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    }
+  };
+
+  const paintClipAt = (trackId: string, clientX: number, firstInStroke: boolean) => {
+    const el = timelineScrollRef.current;
+    if (!el) return;
+    const fresh = useStudioStore.getState();
+    const tr = fresh.project.tracks.find((t) => t.id === trackId);
+    if (!tr) return;
+    const rect = el.getBoundingClientRect();
+    const relBeat = Math.max(0, (clientX - rect.left + el.scrollLeft) / fresh.zoomX);
+    const paintLen =
+      tr.type === 'drums'
+        ? (tr.drumMachine.stepCount || 16) * 0.25
+        : bpb;
+    const slotBeat = Math.floor(relBeat / paintLen) * paintLen;
+    const overlaps = fresh.project.clips.some(
+      (c) =>
+        c.trackId === trackId &&
+        c.startBeat < slotBeat + paintLen - 0.05 &&
+        c.startBeat + c.durationBeats > slotBeat + 0.05
+    );
+    if (overlaps) return;
+    if (firstInStroke) pushHistory();
+    if (tr.type === 'drums') {
+      const pat = tr.drumMachine.activePattern;
+      addClip({
+        id: uid('clip'),
+        trackId,
+        name: `Patrón ${pat}`,
+        type: 'drum',
+        startBeat: slotBeat,
+        durationBeats: paintLen,
+        offsetSec: 0,
+        loopLengthBeats: paintLen,
+        gainDb: 0,
+        fadeInSec: 0,
+        fadeOutSec: 0,
+        drumPatternId: pat,
+      });
+    } else if (tr.type === 'instrument' || tr.type === 'sampler') {
+      addClip({
+        id: uid('clip'),
+        trackId,
+        name: `${tr.name} MIDI`,
+        type: 'midi',
+        startBeat: slotBeat,
+        durationBeats: paintLen,
+        offsetSec: 0,
+        loopLengthBeats: 0,
+        gainDb: 0,
+        fadeInSec: 0,
+        fadeOutSec: 0,
+        notes: [],
+      });
+    }
+  };
 
   // Keep left Track Headers scroll synced vertically with Timeline scroll
   const syncVerticalScroll = (source: 'headers' | 'timeline') => {
@@ -460,32 +586,46 @@ export const ArrangementView: React.FC = () => {
     const beatPx = zoomX;
     return {
       width: timelineWidth,
+      backgroundColor: '#202730',
       backgroundImage: [
-        `linear-gradient(to right, #31313d 1px, transparent 1px)`,
-        `linear-gradient(to right, #1d1d24 1px, transparent 1px)`,
-        `linear-gradient(to right, rgba(255,255,255,0.018) 0px, rgba(255,255,255,0.018) ${barPx}px, transparent ${barPx}px, transparent ${barPx * 2}px)`,
+        `linear-gradient(to right, #141920 1.5px, transparent 1.5px)`,
+        `linear-gradient(to right, rgba(255,255,255,0.045) 1px, transparent 1px)`,
+        `linear-gradient(to right, rgba(0,0,0,0.12) 0px, rgba(0,0,0,0.12) ${barPx}px, transparent ${barPx}px, transparent ${barPx * 2}px)`,
       ].join(', '),
       backgroundSize: `${barPx}px 100%, ${beatPx}px 100%, ${barPx * 2}px 100%`,
     };
   }, [bpb, zoomX, timelineWidth]);
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[#101013] relative">
+    <div className="flex-1 flex flex-col min-h-0 bg-[#181c22] relative min-w-0">
       {/* Timeline Sub-Toolbar */}
-      <div className="h-[36px] bg-gradient-to-b from-[#1a1a20] to-[#141419] border-b border-[#272730] px-2.5 flex items-center justify-between gap-2 shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
-        <div className="flex items-center gap-1.5">
-          {/* Segmented Select / Slice control */}
-          <div className="flex items-center p-0.5 rounded-md bg-[#101014] border border-[#282832]">
+      <div className="h-[34px] bg-gradient-to-b from-[#2b313b] to-[#20252d] border-b border-[#12151a] px-2 flex items-center justify-between gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {/* Segmented Mover / Pintar / Cortar control */}
+          <div className="flex items-center p-0.5 rounded bg-[#151920] border border-[#0e1116] shrink-0">
             <button
               onClick={() => setToolMode('select')}
-              title="Herramienta Selección"
-              className={`px-2 py-0.5 rounded-[5px] text-[11px] flex items-center gap-1 font-semibold transition-all ${
+              onMouseEnter={() => setHintText('Mover clips (V)')}
+              title="Mover (V)"
+              className={`px-1.5 py-0.5 rounded-[3px] text-[10.5px] flex items-center gap-1 font-semibold transition-all ${
                 toolMode === 'select'
-                  ? 'bg-[#2a2a35] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                  : 'text-[#8c8c9a] hover:text-white'
+                  ? 'bg-[#384150] text-white'
+                  : 'text-[#8e99a8] hover:text-white'
               }`}
             >
-              <MousePointer2 size={11.5} /> Mover
+              <MousePointer2 size={11} /> Mover
+            </button>
+            <button
+              onClick={() => setToolMode('paint')}
+              onMouseEnter={() => setHintText('Brocha Pintar (B): arrastrá sobre una pista para estampar patrones')}
+              title="Pintar / Brocha (B)"
+              className={`px-1.5 py-0.5 rounded-[3px] text-[10.5px] flex items-center gap-1 font-semibold transition-all ${
+                toolMode === 'paint'
+                  ? 'bg-[#ff7a1a] text-[#140a02]'
+                  : 'text-[#8e99a8] hover:text-white'
+              }`}
+            >
+              <Paintbrush size={11} /> Pintar
             </button>
             <button
               onClick={() => {
@@ -497,37 +637,50 @@ export const ArrangementView: React.FC = () => {
                 }
                 setToolMode(toolMode === 'slice' ? 'select' : 'slice');
               }}
-              title="Cortar clip (S) — clic sobre un clip o corta en el playhead"
-              className={`px-2 py-0.5 rounded-[5px] text-[11px] flex items-center gap-1 font-semibold transition-all ${
+              onMouseEnter={() => setHintText('Cortar clip (S / C)')}
+              title="Cortar (S)"
+              className={`px-1.5 py-0.5 rounded-[3px] text-[10.5px] flex items-center gap-1 font-semibold transition-all ${
                 toolMode === 'slice'
-                  ? 'bg-[#F12C18] text-white shadow-sm'
-                  : 'text-[#8c8c9a] hover:text-white'
+                  ? 'bg-[#ff3b30] text-white'
+                  : 'text-[#8e99a8] hover:text-white'
               }`}
             >
-              <Scissors size={11.5} /> Cortar
+              <Scissors size={11} /> Cortar
             </button>
           </div>
+
+          <button
+            onClick={() => setFollowPlayhead((v) => !v)}
+            title="Seguir playhead automáticamente"
+            className={`px-1.5 py-1 rounded text-[10px] font-bold flex items-center gap-1 border shrink-0 transition-colors ${
+              followPlayhead
+                ? 'bg-[#7ce838]/20 border-[#7ce838]/60 text-[#9df564]'
+                : 'bg-[#151920] border-[#2e3542] text-[#8e99a8] hover:text-white'
+            }`}
+          >
+            <Navigation size={10} /> Seguir
+          </button>
 
           <div className="h-4 w-px bg-[#292933] mx-0.5" />
 
           {/* Grouped Snap + Grid */}
-          <div className="flex items-center rounded-md bg-[#101014] border border-[#282832] overflow-hidden">
+          <div className="flex items-center rounded-md bg-[#101014] border border-[#282832] overflow-hidden shrink-0">
             <button
               onClick={() => setSnapEnabled(!snapEnabled)}
               title="Imán (Snap a la grilla)"
-              className={`px-2 py-1 text-[11px] flex items-center gap-1 font-semibold transition-colors ${
+              className={`px-1.5 py-1 text-[10.5px] flex items-center gap-1 font-semibold whitespace-nowrap transition-colors ${
                 snapEnabled
                   ? 'bg-[#3B82F6]/20 text-[#75b5ff]'
                   : 'text-[#8c8c9a] hover:text-white hover:bg-[#1e1e26]'
               }`}
             >
-              <Magnet size={11.5} /> Snap
+              <Magnet size={11} /> Snap
             </button>
             <div className="w-px h-4 bg-[#282832]" />
             <select
               value={gridDivision}
               onChange={(e) => setGridDivision(parseFloat(e.target.value) as GridDivision)}
-              className="bg-transparent px-1.5 py-0.5 text-[10.5px] font-mono text-[#e4e4ec] outline-none cursor-pointer hover:bg-[#1c1c23]"
+              className="bg-transparent px-1.5 py-0.5 text-[10.5px] font-mono text-[#e4e4ec] outline-none cursor-pointer hover:bg-[#1c1c23] shrink-0"
               title="División de grilla"
             >
               {GRID_DIVISIONS.map((g) => (
@@ -538,33 +691,40 @@ export const ArrangementView: React.FC = () => {
             </select>
           </div>
 
-          <div className="h-4 w-px bg-[#292933] mx-0.5" />
+          <div className="h-4 w-px bg-[#292933] mx-0.5 shrink-0" />
 
           {/* Clip / Track quick actions */}
           {selectedClip ? (
-            <div className="hidden md:flex items-center gap-1.5">
+            <div className="hidden md:flex items-center gap-1 min-w-0 shrink">
               <span
                 title="Clic en vacío o Esc para seleccionar solo la pista"
-                className="px-2 py-0.5 rounded-md bg-[#202029] border border-[#32323e] text-[10.5px] font-semibold text-[#e6e6ee] max-w-[125px] truncate"
+                className="px-2 py-0.5 rounded-md bg-[#202029] border border-[#32323e] text-[10px] font-semibold text-[#e6e6ee] max-w-[100px] truncate shrink"
               >
                 {selectedClip.name}
               </span>
               <button
+                onClick={() => makeClipUnique(selectedClip.id)}
+                title="Hacer único (duplicar patrón independiente)"
+                className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-[#65cea0]/15 border border-[#65cea0]/45 text-[#8ef0c4] hover:bg-[#65cea0] hover:text-[#0b1f16] flex items-center gap-0.5 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <GitBranch size={10} /> Único
+              </button>
+              <button
                 onClick={() => duplicateClip(selectedClip.id)}
                 title="Duplicar clip (Ctrl+D)"
-                className="p-1 rounded-md text-[#b8b8c4] hover:text-white hover:bg-[#262630] transition-colors"
+                className="p-1 rounded-md text-[#b8b8c4] hover:text-white hover:bg-[#262630] shrink-0 transition-colors"
               >
                 <Copy size={12} />
               </button>
               <button
                 onClick={() => deleteClip(selectedClip.id)}
                 title="Eliminar clip (Supr)"
-                className="p-1 rounded-md text-[#b8b8c4] hover:text-[#ff6a5c] hover:bg-[#F12C18]/15 transition-colors"
+                className="p-1 rounded-md text-[#b8b8c4] hover:text-[#ff6a5c] hover:bg-[#F12C18]/15 shrink-0 transition-colors"
               >
                 <Trash2 size={12} />
               </button>
-              <div className="flex items-center gap-1.5 pl-1">
-                <span className="text-[10px] text-[#888896]">Ganancia:</span>
+              <div className="flex items-center gap-1 pl-0.5 shrink-0">
+                <span className="hidden xl:inline text-[10px] text-[#888896]">Ganancia:</span>
                 <input
                   type="range"
                   min={-24}
@@ -574,9 +734,10 @@ export const ArrangementView: React.FC = () => {
                   onChange={(e) =>
                     updateClip(selectedClip.id, { gainDb: parseFloat(e.target.value) })
                   }
-                  className="bl-slider w-16"
+                  className="bl-slider w-12"
+                  title="Ganancia del clip (dB)"
                 />
-                <span className="text-[10px] font-mono text-white w-9 tabular-nums">
+                <span className="text-[9.5px] font-mono text-white w-9 tabular-nums">
                   {selectedClip.gainDb >= 0 ? '+' : ''}
                   {selectedClip.gainDb.toFixed(1)}dB
                 </span>
@@ -584,8 +745,8 @@ export const ArrangementView: React.FC = () => {
             </div>
           ) : (
             selectedTrack && (
-              <div className="hidden md:flex items-center gap-1.5">
-                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#202029] border border-[#32323e] text-[10.5px] font-semibold text-white max-w-[165px]">
+              <div className="hidden md:flex items-center gap-1 min-w-0 shrink">
+                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#202029] border border-[#32323e] text-[10px] font-semibold text-white max-w-[155px] shrink">
                   <span
                     className="w-2 h-2 rounded-full shrink-0"
                     style={{ backgroundColor: selectedTrack.color }}
@@ -598,18 +759,18 @@ export const ArrangementView: React.FC = () => {
                     addToast('Pista duplicada', 'info');
                   }}
                   title="Duplicar pista (Ctrl+D)"
-                  className="p-1 rounded-md text-[#b8b8c4] hover:text-white hover:bg-[#262630] transition-colors"
+                  className="p-1 rounded-md text-[#b8b8c4] hover:text-white hover:bg-[#262630] shrink-0 transition-colors"
                 >
                   <Copy size={12} />
                 </button>
                 <button
                   onClick={() => deleteTrack(selectedTrack.id)}
                   title="Eliminar pista (Supr)"
-                  className="flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-[#ff8a7e] hover:text-white hover:bg-[#F12C18]/85 border border-[#F12C18]/35 transition-colors"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-[#ff8a7e] hover:text-white hover:bg-[#F12C18]/85 border border-[#F12C18]/35 whitespace-nowrap shrink-0 transition-colors"
                 >
                   <Trash2 size={11} /> Eliminar
                 </button>
-                <span className="hidden xl:inline text-[9.5px] text-[#6d6d7a] pl-0.5">
+                <span className="hidden xl:inline text-[9.5px] text-[#6d6d7a] pl-0.5 whitespace-nowrap">
                   Supr: borrar · ↑↓: cambiar
                 </span>
               </div>
@@ -618,19 +779,22 @@ export const ArrangementView: React.FC = () => {
         </div>
 
         {/* Right: Shortcuts + Import audio + Zoom */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={() => setModal('shortcuts', true)}
             title="Atajos de teclado (?)"
-            className="daw-btn flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[#d8d8e2] hover:text-white"
+            className="daw-btn flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-medium text-[#d8d8e2] hover:text-white whitespace-nowrap shrink-0"
           >
             <Keyboard size={12} />
-            <span className="hidden lg:inline">Atajos</span>
+            <span className="hidden xl:inline">Atajos</span>
           </button>
 
-          <label className="daw-btn cursor-pointer flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-[#f0f0f5] hover:text-white">
+          <label
+            title="Importar archivo de audio (.wav / .mp3 / .ogg / .flac / .m4a)"
+            className="daw-btn cursor-pointer flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-semibold text-[#f0f0f5] hover:text-white whitespace-nowrap shrink-0"
+          >
             <Upload size={11} />
-            <span className="hidden sm:inline">Importar Audio</span>
+            <span className="hidden sm:inline">Importar</span>
             <input
               type="file"
               accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a"
@@ -640,7 +804,7 @@ export const ArrangementView: React.FC = () => {
             />
           </label>
 
-          <div className="flex items-center gap-1 bg-[#101014] border border-[#282832] rounded-md px-1.5 py-0.5">
+          <div className="flex items-center gap-1 bg-[#101014] border border-[#282832] rounded-md px-1.5 py-0.5 shrink-0">
             <button
               onClick={() => setZoomX(zoomX - 10)}
               title="Zoom horizontal -"
@@ -654,7 +818,7 @@ export const ArrangementView: React.FC = () => {
               max={160}
               value={zoomX}
               onChange={(e) => setZoomX(parseFloat(e.target.value))}
-              className="bl-slider w-16"
+              className="bl-slider w-12"
               title="Zoom horizontal"
             />
             <button
@@ -674,7 +838,7 @@ export const ArrangementView: React.FC = () => {
               step={0.05}
               value={zoomY}
               onChange={(e) => setZoomY(parseFloat(e.target.value))}
-              className="bl-slider w-12"
+              className="bl-slider w-10"
               title="Zoom vertical"
             />
           </div>
@@ -729,6 +893,7 @@ export const ArrangementView: React.FC = () => {
         <div
           ref={timelineScrollRef}
           onScroll={() => syncVerticalScroll('timeline')}
+          onPointerDown={handleTimelinePanPointerDown}
           onDragOver={(e) => {
             e.preventDefault();
             if (project.tracks.length === 0) setIsDraggingEmpty(true);
@@ -738,7 +903,9 @@ export const ArrangementView: React.FC = () => {
           }}
           onDrop={(e) => handleFileDrop(e)}
           onClick={() => setSelectedClip(null)}
-          className="flex-1 overflow-auto relative bg-[#101013]"
+          className={`flex-1 overflow-auto relative bg-[#1a2028] ${
+            toolMode === 'paint' ? 'cursor-crosshair' : ''
+          }`}
         >
           <div className="relative min-h-full" style={{ width: timelineWidth }}>
             {/* Sticky Ruler */}
@@ -755,10 +922,22 @@ export const ArrangementView: React.FC = () => {
                 return (
                   <React.Fragment key={track.id}>
                     <div
+                      onPointerDown={(e) => {
+                        if (toolMode === 'paint' && e.button === 0 && !e.altKey) {
+                          e.stopPropagation();
+                          paintingTrackRef.current = track.id;
+                          paintClipAt(track.id, e.clientX, true);
+                        }
+                      }}
+                      onPointerMove={(e) => {
+                        if (toolMode === 'paint' && paintingTrackRef.current === track.id) {
+                          paintClipAt(track.id, e.clientX, false);
+                        }
+                      }}
                       onClick={(e) => {
                         e.stopPropagation();
                         setSelectedTrack(track.id);
-                        setSelectedClip(null);
+                        if (toolMode !== 'paint') setSelectedClip(null);
                       }}
                       onDragOver={(e) => {
                         e.preventDefault();
@@ -768,10 +947,10 @@ export const ArrangementView: React.FC = () => {
                       onDrop={(e) => handleFileDrop(e, track.id)}
                       style={{
                         height: trackHeight,
-                        backgroundColor: !isDragOver && isSelected ? `${track.color}0D` : undefined,
+                        backgroundColor: !isDragOver && isSelected ? `${track.color}12` : undefined,
                       }}
-                      className={`relative border-b border-[#24242d] transition-colors ${
-                        isDragOver ? 'bg-[#F12C18]/15' : ''
+                      className={`relative border-b border-[#141920] transition-colors ${
+                        isDragOver ? 'bg-[#ff7a1a]/15' : ''
                       }`}
                     >
                       {clips.map((clip) => (
@@ -826,8 +1005,8 @@ export const ArrangementView: React.FC = () => {
 
               {project.tracks.length === 0 ? (
                 <div
-                  style={{ width: 'calc(100vw - 280px)' }}
-                  className="sticky left-0 min-h-[224px] flex items-center justify-center px-5 py-3"
+                  style={{ width: 'calc(100vw - 440px)', minWidth: 520 }}
+                  className="sticky left-0 min-h-[224px] flex items-center justify-center px-4 py-3"
                 >
                   <div
                     onClick={(e) => e.stopPropagation()}
@@ -912,11 +1091,21 @@ export const ArrangementView: React.FC = () => {
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          addTrack('drums');
+                          addTrack('drums', 'Channel Rack', { autoArm: false });
+                          setActiveDockTab('channel-rack');
                         }}
-                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#1f1f27] hover:bg-[#2a2a35] border border-[#2f2f3b] text-[11px] font-medium text-[#d4d4e0] hover:text-white transition-colors"
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#232933] hover:bg-[#313946] border border-[#3a4352] text-[11px] font-medium text-[#eef1f5] transition-colors"
                       >
-                        <Drum size={11.5} className="text-[#F59E0B]" /> Drum Machine
+                        <Drum size={11.5} className="text-[#ff9138]" /> Channel Rack (F6)
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setModal('install', true);
+                        }}
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#7ce838]/12 hover:bg-[#7ce838]/24 border border-[#7ce838]/40 text-[11px] font-bold text-[#9df564] transition-colors"
+                      >
+                        <MonitorDown size={11.5} /> Instalador (.exe)
                       </button>
                     </div>
                   </div>
@@ -932,7 +1121,7 @@ export const ArrangementView: React.FC = () => {
             {/* Playhead (direct DOM transform at 60fps) */}
             <div
               ref={playheadRef}
-              className="absolute top-0 bottom-0 left-0 w-[1.5px] bg-[#F12C18] shadow-[0_0_8px_rgba(241,44,24,0.55)] pointer-events-none z-30 will-change-transform"
+              className="absolute top-0 bottom-0 left-0 w-[1.5px] bg-[#ff8f32] shadow-[0_0_8px_rgba(255,143,50,0.65)] pointer-events-none z-30 will-change-transform"
             >
               <svg
                 width="11"
@@ -942,7 +1131,7 @@ export const ArrangementView: React.FC = () => {
               >
                 <path
                   d="M0.5 1.5C0.5 0.95 0.95 0.5 1.5 0.5H9.5C10.05 0.5 10.5 0.95 10.5 1.5V6.6L5.5 11.4L0.5 6.6V1.5Z"
-                  fill="#F12C18"
+                  fill="#ff8f32"
                 />
               </svg>
             </div>

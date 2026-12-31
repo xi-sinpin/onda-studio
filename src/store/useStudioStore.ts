@@ -18,7 +18,9 @@ import type {
   MasteringSettings,
   MidiNote,
   NoteName,
+  PlaylistToolMode,
   ProjectData,
+  TransportMode,
   SamplerPad,
   ScaleType,
   SynthParams,
@@ -174,7 +176,11 @@ export interface StudioStore {
   gridDivision: GridDivision;
   zoomX: number; // pixels per beat
   zoomY: number; // track height multiplier (0.75..1.8)
-  toolMode: 'select' | 'slice';
+  transportMode: TransportMode;
+  browserOpen: boolean;
+  dockMaximized: boolean;
+  hintText: string;
+  toolMode: PlaylistToolMode;
   isPlaying: boolean;
   isRecording: boolean;
   countInRemaining: number; // 0 = inactive
@@ -196,6 +202,7 @@ export interface StudioStore {
   showAddFxModal: boolean;
   showLatencyModal: boolean;
   showShortcutsModal: boolean;
+  showInstallModal: boolean;
   toasts: ToastMessage[];
 
   // History
@@ -233,7 +240,11 @@ export interface StudioStore {
   setGridDivision: (div: GridDivision) => void;
   setZoomX: (z: number) => void;
   setZoomY: (z: number) => void;
-  setToolMode: (mode: 'select' | 'slice') => void;
+  setTransportMode: (mode: TransportMode) => void;
+  setBrowserOpen: (open: boolean) => void;
+  setDockMaximized: (max: boolean) => void;
+  setHintText: (text: string) => void;
+  setToolMode: (mode: PlaylistToolMode) => void;
   setIsPlaying: (playing: boolean) => void;
   setIsRecording: (recording: boolean) => void;
   setCountInRemaining: (beats: number) => void;
@@ -243,7 +254,7 @@ export interface StudioStore {
 
   // Modals
   setModal: (
-    modal: 'addTrack' | 'mastering' | 'projects' | 'export' | 'addFx' | 'latency' | 'shortcuts',
+    modal: 'addTrack' | 'mastering' | 'projects' | 'export' | 'addFx' | 'latency' | 'shortcuts' | 'install',
     open: boolean
   ) => void;
   closeAllModals: () => void;
@@ -286,12 +297,14 @@ export interface StudioStore {
   realignClipLatency: (clipId: string, targetLatencyMs: number) => void;
   deleteClip: (clipId: string) => void;
   duplicateClip: (clipId: string) => void;
+  makeClipUnique: (clipId: string) => void;
   sliceClipAtBeat: (clipId: string, beat: number) => void;
 
   // MIDI
   addMidiNote: (clipId: string, note: MidiNote) => void;
   updateMidiNote: (clipId: string, noteId: string, patch: Partial<MidiNote>, recordHistory?: boolean) => void;
   deleteMidiNote: (clipId: string, noteId: string) => void;
+  setClipNotesBulk: (clipId: string, notes: MidiNote[], recordHistory?: boolean) => void;
   quantizeClipNotes: (clipId: string, division: GridDivision) => void;
   ensureMidiClipForTrack: (trackId: string) => Clip;
 
@@ -307,6 +320,11 @@ export interface StudioStore {
     recommendedKit?: DrumKitId
   ) => void;
   setDrumActivePattern: (trackId: string, pat: DrumPatternId) => void;
+  setDrumSwing: (trackId: string, swing: number) => void;
+  setDrumStepCount: (trackId: string, stepCount: 16 | 32) => void;
+  setDrumStep: (trackId: string, pat: DrumPatternId, soundId: string, stepIndex: number, active: boolean) => void;
+  fillDrumRow: (trackId: string, pat: DrumPatternId, soundId: string, interval: 0 | 1 | 2 | 4) => void;
+  setDrumStepVelocity: (trackId: string, pat: DrumPatternId, soundId: string, stepIndex: number, velocity: number) => void;
   toggleDrumStep: (trackId: string, pat: DrumPatternId, soundId: string, stepIndex: number) => void;
   clearDrumPattern: (trackId: string, pat: DrumPatternId) => void;
   updateDrumSound: (trackId: string, soundId: string, patch: Partial<DrumSoundConfig>) => void;
@@ -330,13 +348,17 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   selectedTrackId: null,
   selectedClipId: null,
   selectedPadIndex: 0,
-  activeDockTab: 'fx',
+  activeDockTab: 'channel-rack',
   dockHeight: 316,
   dockCollapsed: false,
   snapEnabled: true,
   gridDivision: 0.5,
   zoomX: 52,
   zoomY: 1,
+  transportMode: 'song',
+  browserOpen: true,
+  dockMaximized: false,
+  hintText: 'Listo · Arrastrá un beat o abrí el Channel Rack (F6)',
   toolMode: 'select',
   isPlaying: false,
   isRecording: false,
@@ -356,6 +378,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   showAddFxModal: false,
   showLatencyModal: false,
   showShortcutsModal: false,
+  showInstallModal: false,
   toasts: [],
 
   pushHistory: () => {
@@ -574,6 +597,10 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   setGridDivision: (gridDivision) => set({ gridDivision }),
   setZoomX: (zoomX) => set({ zoomX: clamp(zoomX, 16, 180) }),
   setZoomY: (zoomY) => set({ zoomY: clamp(zoomY, 0.72, 1.8) }),
+  setTransportMode: (transportMode) => set({ transportMode }),
+  setBrowserOpen: (browserOpen) => set({ browserOpen }),
+  setDockMaximized: (dockMaximized) => set({ dockMaximized, ...(dockMaximized ? { dockCollapsed: false } : {}) }),
+  setHintText: (hintText) => set({ hintText }),
   setToolMode: (toolMode) => set({ toolMode }),
   setIsPlaying: (isPlaying) => set({ isPlaying }),
   setIsRecording: (isRecording) => set({ isRecording }),
@@ -607,6 +634,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     if (modal === 'addFx') set({ showAddFxModal: open });
     if (modal === 'latency') set({ showLatencyModal: open });
     if (modal === 'shortcuts') set({ showShortcutsModal: open });
+    if (modal === 'install') set({ showInstallModal: open });
   },
 
   closeAllModals: () =>
@@ -618,6 +646,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       showAddFxModal: false,
       showLatencyModal: false,
       showShortcutsModal: false,
+      showInstallModal: false,
     }),
 
   addToast: (message, kind = 'info') => {
@@ -689,10 +718,10 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     const nextTab: DockTab =
       type === 'sampler'
         ? 'sampler'
-        : type === 'drums' || type === 'instrument'
-          ? 'instrument'
-          : type === 'voice'
-            ? 'fx'
+        : type === 'drums'
+          ? 'channel-rack'
+          : type === 'instrument'
+            ? 'instrument'
             : 'fx';
 
     set({
@@ -1124,6 +1153,76 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     }));
   },
 
+  makeClipUnique: (clipId) => {
+    const { project } = get();
+    const src = project.clips.find((c) => c.id === clipId);
+    if (!src) return;
+    get().pushHistory();
+    if (src.type === 'drum') {
+      const tr = project.tracks.find((t) => t.id === src.trackId);
+      if (!tr) return;
+      const srcPatId = src.drumPatternId || tr.drumMachine.activePattern;
+      const allIds: DrumPatternId[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+      const freeId = allIds.find((pid) => {
+        const pat = tr.drumMachine.patterns[pid];
+        if (!pat) return true;
+        return !Object.values(pat).some((row) => row.some(Boolean));
+      });
+      if (!freeId || freeId === srcPatId) {
+        get().addToast('Todos los patrones A–H están en uso', 'warning');
+        return;
+      }
+      const srcPat = tr.drumMachine.patterns[srcPatId] || {};
+      const clonedPat: Record<string, boolean[]> = {};
+      for (const sound of tr.drumMachine.sounds) {
+        const len = tr.drumMachine.stepCount || 16;
+        clonedPat[sound.id] = srcPat[sound.id]
+          ? [...srcPat[sound.id]]
+          : new Array(len).fill(false);
+      }
+      const srcVel = tr.drumMachine.velocities?.[srcPatId] || {};
+      const clonedVel: Record<string, number[]> = {};
+      for (const k of Object.keys(srcVel)) clonedVel[k] = [...srcVel[k]];
+      set((s) => ({
+        project: {
+          ...s.project,
+          tracks: s.project.tracks.map((t) =>
+            t.id === tr.id
+              ? {
+                  ...t,
+                  drumMachine: {
+                    ...t.drumMachine,
+                    activePattern: freeId,
+                    patterns: { ...t.drumMachine.patterns, [freeId]: clonedPat },
+                    velocities: {
+                      ...(t.drumMachine.velocities || ({} as Record<DrumPatternId, Record<string, number[]>>)),
+                      [freeId]: clonedVel,
+                    },
+                  },
+                }
+              : t
+          ),
+          clips: s.project.clips.map((c) =>
+            c.id === clipId ? { ...c, drumPatternId: freeId, name: `Patrón ${freeId}` } : c
+          ),
+        },
+      }));
+      get().addToast(`Clip convertido en Patrón ${freeId} (único)`, 'success');
+      return;
+    }
+    const copyName = src.name.endsWith('(Único)') ? src.name : `${src.name} (Único)`;
+    const clonedNotes = src.notes ? src.notes.map((n) => ({ ...n, id: uid('n') })) : undefined;
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) =>
+          c.id === clipId ? { ...c, name: copyName, ...(clonedNotes ? { notes: clonedNotes } : {}) } : c
+        ),
+      },
+    }));
+    get().addToast('Clip marcado como único', 'info');
+  },
+
   deleteClip: (clipId) => {
     get().pushHistory();
     set((s) => ({
@@ -1244,6 +1343,16 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
         clips: s.project.clips.map((c) =>
           c.id === clipId ? { ...c, notes: (c.notes || []).filter((n) => n.id !== noteId) } : c
         ),
+      },
+    }));
+  },
+
+  setClipNotesBulk: (clipId, notes, recordHistory = false) => {
+    if (recordHistory) get().pushHistory();
+    set((s) => ({
+      project: {
+        ...s.project,
+        clips: s.project.clips.map((c) => (c.id === clipId ? { ...c, notes } : c)),
       },
     }));
   },
@@ -1417,6 +1526,132 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     }));
   },
 
+  setDrumSwing: (trackId, swing) =>
+    set((s) => ({
+      project: {
+        ...s.project,
+        tracks: s.project.tracks.map((t) =>
+          t.id === trackId
+            ? { ...t, drumMachine: { ...t.drumMachine, swing: clamp(Math.round(swing), 0, 75) } }
+            : t
+        ),
+      },
+    })),
+
+  setDrumStepCount: (trackId, stepCount) => {
+    get().pushHistory();
+    set((s) => ({
+      project: {
+        ...s.project,
+        tracks: s.project.tracks.map((t) => {
+          if (t.id !== trackId) return t;
+          const nextPatterns = { ...t.drumMachine.patterns };
+          const allIds: DrumPatternId[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+          if (stepCount === 32) {
+            for (const pid of allIds) {
+              const pat = nextPatterns[pid];
+              if (!pat) continue;
+              const grown: Record<string, boolean[]> = {};
+              for (const sound of t.drumMachine.sounds) {
+                const row = pat[sound.id] || new Array(16).fill(false);
+                if (row.length >= 32) {
+                  grown[sound.id] = row.slice(0, 32);
+                } else {
+                  const first16 = [...row, ...new Array(Math.max(0, 16 - row.length)).fill(false)].slice(0, 16);
+                  grown[sound.id] = [...first16, ...first16];
+                }
+              }
+              nextPatterns[pid] = grown;
+            }
+          }
+          return {
+            ...t,
+            drumMachine: { ...t.drumMachine, stepCount, patterns: nextPatterns },
+          };
+        }),
+      },
+    }));
+  },
+
+  setDrumStep: (trackId, pat, soundId, stepIndex, active) =>
+    set((s) => ({
+      project: {
+        ...s.project,
+        tracks: s.project.tracks.map((t) => {
+          if (t.id !== trackId) return t;
+          const pattern = t.drumMachine.patterns[pat] || {};
+          const len = Math.max(t.drumMachine.stepCount || 16, stepIndex + 1);
+          const cur = pattern[soundId] || new Array(len).fill(false);
+          if (cur[stepIndex] === active && cur.length >= len) return t;
+          const row = cur.length >= len ? [...cur] : [...cur, ...new Array(len - cur.length).fill(false)];
+          row[stepIndex] = active;
+          return {
+            ...t,
+            drumMachine: {
+              ...t.drumMachine,
+              patterns: {
+                ...t.drumMachine.patterns,
+                [pat]: { ...pattern, [soundId]: row },
+              },
+            },
+          };
+        }),
+      },
+    })),
+
+  fillDrumRow: (trackId, pat, soundId, interval) => {
+    get().pushHistory();
+    set((s) => ({
+      project: {
+        ...s.project,
+        tracks: s.project.tracks.map((t) => {
+          if (t.id !== trackId) return t;
+          const len = t.drumMachine.stepCount || 16;
+          const row = new Array<boolean>(len);
+          for (let i = 0; i < len; i++) {
+            row[i] = interval > 0 ? i % interval === 0 : false;
+          }
+          const pattern = t.drumMachine.patterns[pat] || {};
+          return {
+            ...t,
+            drumMachine: {
+              ...t.drumMachine,
+              patterns: {
+                ...t.drumMachine.patterns,
+                [pat]: { ...pattern, [soundId]: row },
+              },
+            },
+          };
+        }),
+      },
+    }));
+  },
+
+  setDrumStepVelocity: (trackId, pat, soundId, stepIndex, velocity) =>
+    set((s) => ({
+      project: {
+        ...s.project,
+        tracks: s.project.tracks.map((t) => {
+          if (t.id !== trackId) return t;
+          const vels = t.drumMachine.velocities || ({} as Record<DrumPatternId, Record<string, number[]>>);
+          const patVel = vels[pat] || {};
+          const cur = patVel[soundId] ? [...patVel[soundId]] : new Array(32).fill(1.0);
+          while (cur.length <= stepIndex) cur.push(1.0);
+          cur[stepIndex] = clamp(velocity, 0.1, 1.25);
+          return {
+            ...t,
+            drumMachine: {
+              ...t.drumMachine,
+              velocities: {
+                ...vels,
+                [pat]: { ...patVel, [soundId]: cur },
+              },
+            },
+          };
+        }),
+      },
+    })),
+
   clearDrumPattern: (trackId, pat) => {
     get().pushHistory();
     set((s) => ({
@@ -1424,9 +1659,10 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
         ...s.project,
         tracks: s.project.tracks.map((t) => {
           if (t.id !== trackId) return t;
+          const len = t.drumMachine.stepCount || 16;
           const cleared: Record<string, boolean[]> = {};
           for (const sound of t.drumMachine.sounds) {
-            cleared[sound.id] = new Array(16).fill(false);
+            cleared[sound.id] = new Array(len).fill(false);
           }
           return {
             ...t,
@@ -1472,9 +1708,9 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       name: `Patrón ${pat}`,
       type: 'drum',
       startBeat: start,
-      durationBeats: 4,
+      durationBeats: (tr.drumMachine.stepCount || 16) * 0.25,
       offsetSec: 0,
-      loopLengthBeats: 4,
+      loopLengthBeats: (tr.drumMachine.stepCount || 16) * 0.25,
       gainDb: 0,
       fadeInSec: 0,
       fadeOutSec: 0,

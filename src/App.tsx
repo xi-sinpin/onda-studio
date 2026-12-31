@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { TopBar } from './components/topbar/TopBar';
+import { SideBrowser } from './components/browser/SideBrowser';
 import { ArrangementView } from './components/timeline/ArrangementView';
 import { BottomDock } from './components/dock/BottomDock';
 import { AddTrackModal } from './components/modals/AddTrackModal';
@@ -9,6 +10,7 @@ import { ExportModal } from './components/modals/ExportModal';
 import { AddFxModal } from './components/modals/AddFxModal';
 import { LatencyFixModal } from './components/modals/LatencyFixModal';
 import { ShortcutsModal } from './components/modals/ShortcutsModal';
+import { InstallAppModal } from './components/modals/InstallAppModal';
 import { KEYBOARD_KEY_TO_SEMITONE } from './components/dock/VirtualInstrumentView';
 import { useStudioStore } from './store/useStudioStore';
 import { audioEngine } from './audio/AudioEngine';
@@ -30,8 +32,21 @@ function App() {
   const countInRemaining = useStudioStore((s) => s.countInRemaining);
   const toasts = useStudioStore((s) => s.toasts);
   const removeToast = useStudioStore((s) => s.removeToast);
+  const browserOpen = useStudioStore((s) => s.browserOpen);
+  const dockMaximized = useStudioStore((s) => s.dockMaximized);
 
-  // Global keyboard shortcuts + QWERTY playable instrument / sampler
+  const anyModalOpen = useStudioStore(
+    (s) =>
+      s.showAddTrackModal ||
+      s.showMasteringModal ||
+      s.showProjectsModal ||
+      s.showExportModal ||
+      s.showAddFxModal ||
+      s.showLatencyModal ||
+      s.showShortcutsModal ||
+      s.showInstallModal
+  );
+
   useEffect(() => {
     const heldKeys = new Map<string, number>();
 
@@ -59,7 +74,6 @@ function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       const store = useStudioStore.getState();
 
-      // Always allow Escape to close modals first
       const hasOpenModal =
         store.showAddTrackModal ||
         store.showMasteringModal ||
@@ -67,7 +81,8 @@ function App() {
         store.showExportModal ||
         store.showAddFxModal ||
         store.showLatencyModal ||
-        store.showShortcutsModal;
+        store.showShortcutsModal ||
+        store.showInstallModal;
 
       if (e.key === 'Escape') {
         if (hasOpenModal) {
@@ -76,7 +91,7 @@ function App() {
           return;
         }
         if (isTextEditable(e.target)) return;
-        if (store.toolMode === 'slice') {
+        if (store.toolMode !== 'select') {
           e.preventDefault();
           store.setToolMode('select');
           return;
@@ -91,14 +106,39 @@ function App() {
 
       if (isTextEditable(e.target)) return;
 
-      // Shortcuts help modal toggle (? or F1)
+      // Window switcher F5-F9
+      if (e.key === 'F5') {
+        e.preventDefault();
+        store.setDockMaximized(false);
+        return;
+      }
+      if (e.key === 'F6') {
+        e.preventDefault();
+        store.setActiveDockTab('channel-rack');
+        return;
+      }
+      if (e.key === 'F7') {
+        e.preventDefault();
+        store.setActiveDockTab('editor');
+        return;
+      }
+      if (e.key === 'F8') {
+        e.preventDefault();
+        store.setBrowserOpen(!store.browserOpen);
+        return;
+      }
+      if (e.key === 'F9') {
+        e.preventDefault();
+        store.setActiveDockTab('mixer');
+        return;
+      }
+
       if (e.key === '?' || e.key === 'F1') {
         e.preventDefault();
         store.setModal('shortcuts', !store.showShortcutsModal);
         return;
       }
 
-      // Space toggles Play / Pause / Stop recording (also allowed in Mastering modal)
       if (e.code === 'Space') {
         e.preventDefault();
         if (e.repeat) return;
@@ -107,12 +147,10 @@ function App() {
         return;
       }
 
-      // Block destructive / timeline shortcuts while a modal is open
       if (hasOpenModal) return;
 
       const lower = e.key.toLowerCase();
 
-      // Ctrl/Cmd shortcuts
       if (e.ctrlKey || e.metaKey) {
         if (lower === 'z' && !e.shiftKey) {
           e.preventDefault();
@@ -144,8 +182,13 @@ function App() {
         return;
       }
 
-      // Track & Clip deletion (Delete / Backspace)
       if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (
+          e.target instanceof HTMLInputElement &&
+          NON_TEXT_INPUT_TYPES.has((e.target.type || '').toLowerCase())
+        ) {
+          return;
+        }
         e.preventDefault();
         if (e.shiftKey && store.selectedTrackId) {
           store.deleteTrack(store.selectedTrackId);
@@ -157,14 +200,12 @@ function App() {
         return;
       }
 
-      // Track navigation (Up / Down)
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
         store.selectAdjacentTrack(e.key === 'ArrowUp' ? -1 : 1);
         return;
       }
 
-      // Playhead stepping (Left / Right)
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
         const bpb = getBeatsPerBar(store.project.timeSignature);
@@ -174,7 +215,6 @@ function App() {
         return;
       }
 
-      // Stop and return to 1.1.1 (Home or Enter when focus is not on a button/link)
       if (
         e.key === 'Home' ||
         (e.key === 'Enter' &&
@@ -186,8 +226,14 @@ function App() {
         return;
       }
 
-      // Shift shortcuts (always available, even inside Instrument/Sampler tabs)
       if (e.shiftKey && !e.altKey) {
+        if (lower === 'l') {
+          e.preventDefault();
+          const next = store.transportMode === 'pattern' ? 'song' : 'pattern';
+          store.setTransportMode(next);
+          store.addToast(next === 'pattern' ? 'Modo PAT (Channel Rack)' : 'Modo SONG (Playlist)', 'info');
+          return;
+        }
         if (lower === 's' && store.selectedTrackId) {
           e.preventDefault();
           store.toggleSolo(store.selectedTrackId);
@@ -214,7 +260,6 @@ function App() {
         }
       }
 
-      // Determine whether musical QWERTY keyboard mode is active
       const selectedTrack = store.selectedTrackId
         ? store.project.tracks.find((t) => t.id === store.selectedTrackId)
         : undefined;
@@ -223,7 +268,6 @@ function App() {
         (store.activeDockTab === 'instrument' || store.activeDockTab === 'sampler') &&
         Boolean(selectedTrack && (selectedTrack.type === 'instrument' || selectedTrack.type === 'sampler'));
 
-      // Live QWERTY playing ONLY when Instrument/Sampler dock tab is open and no modifiers pressed
       if (
         isPianoKeyboardActive &&
         selectedTrack &&
@@ -243,8 +287,22 @@ function App() {
 
       if (e.altKey || e.shiftKey) return;
 
-      // Single-key DAW shortcuts (active outside Instrument/Sampler QWERTY mode)
       if (!e.repeat) {
+        if (lower === 'v' || lower === '1') {
+          store.setToolMode('select');
+          store.setHintText('Herramienta Mover (V)');
+          return;
+        }
+        if (lower === 'b') {
+          const next = store.toolMode === 'paint' ? 'select' : 'paint';
+          store.setToolMode(next);
+          store.setHintText(next === 'paint' ? 'Herramienta Pintar (B)' : 'Herramienta Mover (V)');
+          return;
+        }
+        if (lower === 'c') {
+          store.setToolMode(store.toolMode === 'slice' ? 'select' : 'slice');
+          return;
+        }
         if (lower === 'r') {
           audioEngine.toggleRecord();
           return;
@@ -329,9 +387,16 @@ function App() {
   }, []);
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#121214] text-[#F4F4F6] overflow-hidden">
+    <div className="h-screen w-screen flex flex-col bg-[#181c22] text-[#eef1f5] overflow-hidden">
       <TopBar />
-      <ArrangementView />
+
+      {!dockMaximized && (
+        <div className="flex-1 flex min-h-0 overflow-hidden">
+          {browserOpen && <SideBrowser />}
+          <ArrangementView />
+        </div>
+      )}
+
       <BottomDock />
 
       {/* Modals */}
@@ -342,13 +407,14 @@ function App() {
       <AddFxModal />
       <LatencyFixModal />
       <ShortcutsModal />
+      <InstallAppModal />
 
-      {/* Count-in visual overlay */}
+      {/* Count-in overlay */}
       {countInRemaining > 0 && (
         <div className="fixed inset-0 bg-black/55 backdrop-blur-[2px] z-[60] flex flex-col items-center justify-center pointer-events-none">
           <div
             key={countInRemaining}
-            className="text-9xl font-mono font-black text-[#F12C18] drop-shadow-[0_0_40px_rgba(241,44,24,0.65)] animate-countin-pop"
+            className="text-9xl font-mono font-black text-[#ff7a1a] drop-shadow-[0_0_40px_rgba(255,122,26,0.7)] animate-countin-pop"
           >
             {countInRemaining}
           </div>
@@ -358,31 +424,35 @@ function App() {
         </div>
       )}
 
-      {/* Toast Notifications */}
-      <div className="fixed top-[98px] right-4 z-[70] flex flex-col items-end gap-2 pointer-events-none">
+      {/* Toast Notifications (automatically move to bottom-right when a modal is open so they never cover close buttons) */}
+      <div
+        className={`fixed right-4 flex flex-col items-end gap-2 pointer-events-none ${
+          anyModalOpen ? 'bottom-4 z-[90]' : 'top-[88px] z-[70]'
+        }`}
+      >
         {toasts.map((t) => (
           <button
             key={t.id}
             onClick={() => removeToast(t.id)}
-            className={`pointer-events-auto animate-toast-in flex items-center gap-2 text-left px-3.5 py-2 rounded-xl border shadow-[0_10px_28px_rgba(0,0,0,0.52)] text-xs font-semibold backdrop-blur-md transition-all ${
+            className={`pointer-events-auto animate-toast-in flex items-center gap-2 text-left px-3 py-1.5 rounded-lg border shadow-[0_10px_28px_rgba(0,0,0,0.55)] text-[11.5px] font-semibold backdrop-blur-md transition-all ${
               t.kind === 'success'
-                ? 'bg-[#10221c]/95 border-[#10B981]/50 text-[#7df0be]'
+                ? 'bg-[#132418]/95 border-[#7ce838]/55 text-[#a9f578]'
                 : t.kind === 'error'
-                  ? 'bg-[#291314]/95 border-[#F12C18]/65 text-[#ffa69c]'
+                  ? 'bg-[#2a1514]/95 border-[#ff3b30]/65 text-[#ffaaa4]'
                   : t.kind === 'warning'
-                    ? 'bg-[#261e10]/95 border-[#F59E0B]/55 text-[#fde68a]'
-                    : 'bg-[#1b1b24]/95 border-[#363644] text-[#f4f4f8]'
+                    ? 'bg-[#2b2011]/95 border-[#ff9138]/60 text-[#ffd399]'
+                    : 'bg-[#232831]/95 border-[#3d4656] text-[#f0f3f7]'
             }`}
           >
             <span
               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                 t.kind === 'success'
-                  ? 'bg-[#10B981]'
+                  ? 'bg-[#7ce838]'
                   : t.kind === 'error'
-                    ? 'bg-[#F12C18]'
+                    ? 'bg-[#ff3b30]'
                     : t.kind === 'warning'
-                      ? 'bg-[#F59E0B]'
-                      : 'bg-[#8e8ea0]'
+                      ? 'bg-[#ff9138]'
+                      : 'bg-[#8e99a8]'
               }`}
             />
             <span>{t.message}</span>

@@ -56,6 +56,7 @@ export const GRID_DIVISIONS: { value: GridDivision; label: string }[] = [
   { value: 0.5, label: '1/8' },
   { value: 0.25, label: '1/16' },
   { value: 0.125, label: '1/32' },
+  { value: 0.0625, label: '1/64' },
 ];
 
 export function uid(prefix = 'id'): string {

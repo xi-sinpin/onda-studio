@@ -211,7 +211,13 @@ export interface DrumMachineState {
   activePattern: DrumPatternId;
   sounds: DrumSoundConfig[];
   patterns: Record<DrumPatternId, Record<string, boolean[]>>;
+  swing?: number; // 0..75 (%)
+  stepCount?: 16 | 32; // default 16
+  velocities?: Record<DrumPatternId, Record<string, number[]>>; // 0.1..1.25 per step
 }
+
+export type PlaylistToolMode = 'select' | 'paint' | 'slice';
+export type TransportMode = 'pattern' | 'song';
 
 export type SamplerMode = 'one-shot' | 'gate' | 'loop';
 
@@ -308,14 +314,15 @@ export interface ProjectData {
 }
 
 export type DockTab =
+  | 'channel-rack'
   | 'editor'
-  | 'instrument'
+  | 'mixer'
   | 'fx'
   | 'vocal-fresh'
   | 'autopitch'
+  | 'instrument'
   | 'sampler'
   | 'samples'
-  | 'mixer'
   | 'lyrics'
   | 'tuner';
 
@@ -349,7 +356,7 @@ export interface VocalFreshAnalysisReport {
   summaryChips: string[];
 }
 
-export type GridDivision = 4 | 1 | 0.5 | 0.25 | 0.125;
+export type GridDivision = 4 | 1 | 0.5 | 0.25 | 0.125 | 0.0625;
 
 export interface AutoPitchTelemetry {
   detectedHz: number;

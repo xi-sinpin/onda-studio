@@ -1,0 +1,24 @@
+{
+  "name": "Onda Studio — DAW",
+  "short_name": "Onda Studio",
+  "description": "DAW gratuito estilo estudio con Channel Rack, Playlist, Piano Roll, Mezclador FX, Vocal Fresh V3, PitchTune Pro y 105 samples CC0.",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#181c22",
+  "theme_color": "#232830",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

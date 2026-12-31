@@ -1,17 +1,22 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Drum,
   FileText,
   Gauge,
   Globe,
   Grid3x3,
+  Maximize2,
+  Minimize2,
   Music,
   Piano,
+  Plus,
   Sliders,
   SlidersHorizontal,
   Sparkles,
   Wand2,
+  Wrench,
 } from 'lucide-react';
 import { useStudioStore } from '../../store/useStudioStore';
 import type { DockTab } from '../../types/studio';
@@ -28,17 +33,118 @@ import { MixerView } from './MixerView';
 import { LyricsView } from './LyricsView';
 import { TunerView } from './TunerView';
 
-const DOCK_TABS: { id: DockTab; label: string; icon: React.ReactNode }[] = [
-  { id: 'editor', label: 'Editor', icon: <Music size={12} /> },
-  { id: 'instrument', label: 'Instrumento', icon: <Piano size={12} /> },
-  { id: 'fx', label: 'FX', icon: <Sliders size={12} /> },
-  { id: 'vocal-fresh', label: 'Vocal Fresh V3', icon: <Wand2 size={12} /> },
-  { id: 'autopitch', label: 'PitchTune', icon: <Sparkles size={12} /> },
-  { id: 'sampler', label: 'Sampler', icon: <Grid3x3 size={12} /> },
-  { id: 'samples', label: 'Samples', icon: <Globe size={12} /> },
-  { id: 'mixer', label: 'Mezclador', icon: <SlidersHorizontal size={12} /> },
-  { id: 'lyrics', label: 'Letras', icon: <FileText size={12} /> },
-  { id: 'tuner', label: 'Afinador', icon: <Gauge size={12} /> },
+interface DockTabItem {
+  id: DockTab;
+  label: string;
+  icon: React.ReactNode;
+  color: string;
+  shortcut?: string;
+  badge?: string;
+  hint: string;
+}
+
+const CORE_TABS: DockTabItem[] = [
+  {
+    id: 'channel-rack',
+    label: 'Channel Rack',
+    icon: <Drum size={12} />,
+    color: '#ff7a1a',
+    shortcut: 'F6',
+    hint: 'Channel Rack: secuenciador por pasos y patrones A–H (F6)',
+  },
+  {
+    id: 'editor',
+    label: 'Piano Roll',
+    icon: <Music size={12} />,
+    color: '#65cea0',
+    shortcut: 'F7',
+    hint: 'Piano Roll MIDI y editor de clips de audio (F7)',
+  },
+  {
+    id: 'mixer',
+    label: 'Mezclador',
+    icon: <SlidersHorizontal size={12} />,
+    color: '#7ce838',
+    shortcut: 'F9',
+    hint: 'Mezclador multipista con Master e Inspector FX (F9)',
+  },
+  {
+    id: 'fx',
+    label: 'Rack FX',
+    icon: <Sliders size={12} />,
+    color: '#ffb020',
+    hint: 'Pedalera y cadena de 41 efectos DSP en tiempo real',
+  },
+];
+
+const VOCAL_TABS: DockTabItem[] = [
+  {
+    id: 'vocal-fresh',
+    label: 'Vocal Fresh',
+    icon: <Wand2 size={12} />,
+    color: '#2dd4bf',
+    badge: 'V3',
+    hint: 'Vocal Fresh V3: mezcla vocal inteligente en 1 clic',
+  },
+  {
+    id: 'autopitch',
+    label: 'PitchTune',
+    icon: <Sparkles size={12} />,
+    color: '#c084fc',
+    hint: 'PitchTune Pro: afinación vocal automática en tiempo real',
+  },
+];
+
+const SYNTH_TAB: DockTabItem = {
+  id: 'instrument',
+  label: 'Teclado',
+  icon: <Piano size={12} />,
+  color: '#60a5fa',
+  hint: 'Instrumento virtual y teclado MIDI interactivo',
+};
+
+interface ExtraToolItem {
+  id: DockTab;
+  label: string;
+  shortLabel: string;
+  desc: string;
+  icon: React.ReactNode;
+  color: string;
+}
+
+const EXTRA_TOOLS: ExtraToolItem[] = [
+  {
+    id: 'sampler',
+    label: 'Sampler 16 Pads',
+    shortLabel: 'Sampler',
+    desc: 'Pads estilo MPC, chop y disparo MIDI',
+    icon: <Grid3x3 size={13} />,
+    color: '#fb923c',
+  },
+  {
+    id: 'samples',
+    label: 'Librería CC0 (105)',
+    shortLabel: 'Librería',
+    desc: 'Buscador de sonidos libres de derechos',
+    icon: <Globe size={13} />,
+    color: '#38bdf8',
+  },
+  {
+    id: 'lyrics',
+    label: 'Bloc de Letras',
+    shortLabel: 'Letras',
+    desc: 'Escribí versos y guías mientras grabás',
+    icon: <FileText size={13} />,
+    color: '#f472b6',
+  },
+  {
+    id: 'tuner',
+    label: 'Afinador Cromático',
+    shortLabel: 'Afinador',
+    desc: 'Detector de nota y frecuencia en vivo',
+    icon: <Gauge size={13} />,
+    color: '#a3e635',
+  },
 ];
 
 export const BottomDock: React.FC = () => {
@@ -48,10 +154,39 @@ export const BottomDock: React.FC = () => {
   const activeDockTab = useStudioStore((s) => s.activeDockTab);
   const dockHeight = useStudioStore((s) => s.dockHeight);
   const dockCollapsed = useStudioStore((s) => s.dockCollapsed);
+  const dockMaximized = useStudioStore((s) => s.dockMaximized);
   const setActiveDockTab = useStudioStore((s) => s.setActiveDockTab);
   const setDockHeight = useStudioStore((s) => s.setDockHeight);
   const setDockCollapsed = useStudioStore((s) => s.setDockCollapsed);
+  const setDockMaximized = useStudioStore((s) => s.setDockMaximized);
   const ensureMidiClipForTrack = useStudioStore((s) => s.ensureMidiClipForTrack);
+  const addTrack = useStudioStore((s) => s.addTrack);
+  const setSelectedTrack = useStudioStore((s) => s.setSelectedTrack);
+  const addToast = useStudioStore((s) => s.addToast);
+  const setHintText = useStudioStore((s) => s.setHintText);
+
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!toolsMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setToolsMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setToolsMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [toolsMenuOpen]);
 
   const selectedTrack = project.tracks.find((t) => t.id === selectedTrackId) || null;
   const selectedClip =
@@ -67,6 +202,7 @@ export const BottomDock: React.FC = () => {
       const next = initH + (startY - ev.clientY);
       setDockHeight(next);
       if (dockCollapsed && next > 120) setDockCollapsed(false);
+      if (dockMaximized) setDockMaximized(false);
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
@@ -78,6 +214,52 @@ export const BottomDock: React.FC = () => {
 
   const renderContent = () => {
     switch (activeDockTab) {
+      case 'channel-rack': {
+        const drumTrack =
+          (selectedTrack && selectedTrack.type === 'drums' ? selectedTrack : null) ||
+          project.tracks.find((t) => t.type === 'drums') ||
+          null;
+        if (!drumTrack) {
+          return (
+            <div className="h-full bg-[#1b2027] flex flex-col items-center justify-center gap-3 px-4 text-center">
+              <div className="w-10 h-10 rounded-xl bg-[#ff7a1a]/15 border border-[#ff7a1a]/40 flex items-center justify-center text-[#ff9138]">
+                <Drum size={20} />
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-sm font-bold text-white">Channel Rack vacío</div>
+                <p className="text-[11.5px] text-[#98a2b0] max-w-md">
+                  Inicializá el secuenciador de 8 canales con 10 kicks pro, Swing real, 16/32 pasos, Graph Editor de velocidad y patrones A–H.
+                </p>
+              </div>
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  onClick={() => {
+                    const tr = addTrack('drums', 'Channel Rack', { autoArm: false });
+                    setSelectedTrack(tr.id);
+                    addToast('Channel Rack de 8 canales listo (clic en pasos o cargá un Groove)', 'success');
+                  }}
+                  className="daw-btn-primary px-4 py-1.5 rounded-lg text-xs font-extrabold text-[#140a02] flex items-center gap-1.5"
+                >
+                  <Plus size={13} /> Inicializar Channel Rack (8 Canales + Kicks Pro)
+                </button>
+                {project.tracks.slice(0, 4).map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => {
+                      setSelectedTrack(t.id);
+                      setActiveDockTab(t.type === 'instrument' ? 'instrument' : 'fx');
+                    }}
+                    className="daw-btn px-2.5 py-1 rounded-md text-[10.5px] font-semibold text-[#d8e0eb]"
+                  >
+                    Ir a {t.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        }
+        return <DrumMachineView track={drumTrack} />;
+      }
       case 'fx':
         return <FxRack />;
       case 'vocal-fresh':
@@ -97,8 +279,8 @@ export const BottomDock: React.FC = () => {
       case 'instrument': {
         if (!selectedTrack) {
           return (
-            <div className="h-full flex items-center justify-center text-xs text-[#7A7A86]">
-              Seleccioná una pista de Instrumento Virtual o Drum Machine.
+            <div className="h-full bg-[#1a1f26] flex items-center justify-center text-xs text-[#8892a2]">
+              Seleccioná una pista de Instrumento Virtual o creá una desde el Explorador.
             </div>
           );
         }
@@ -113,8 +295,8 @@ export const BottomDock: React.FC = () => {
       case 'editor': {
         if (!selectedTrack) {
           return (
-            <div className="h-full flex items-center justify-center text-xs text-[#7A7A86]">
-              Seleccioná un clip o pista para editar.
+            <div className="h-full bg-[#1a1f26] flex items-center justify-center text-xs text-[#8892a2]">
+              Seleccioná un clip o pista para abrir el Piano Roll o Editor de Audio.
             </div>
           );
         }
@@ -132,13 +314,13 @@ export const BottomDock: React.FC = () => {
                 null;
           if (!midiClip) {
             return (
-              <div className="h-full flex flex-col items-center justify-center gap-3">
-                <p className="text-xs text-[#9A9AA6]">
+              <div className="h-full bg-[#1a1f26] flex flex-col items-center justify-center gap-3">
+                <p className="text-xs text-[#9ea8b8]">
                   Esta pista todavía no tiene un clip MIDI para editar en el Piano Roll.
                 </p>
                 <button
                   onClick={() => ensureMidiClipForTrack(selectedTrack.id)}
-                  className="px-4 py-1.5 rounded-lg bg-[#3B82F6] hover:bg-[#60A5FA] text-white text-xs font-bold"
+                  className="px-4 py-1.5 rounded-lg bg-[#65cea0] hover:bg-[#7ee0b4] text-[#0c2118] text-xs font-extrabold"
                 >
                   + Crear Clip MIDI
                 </button>
@@ -148,62 +330,285 @@ export const BottomDock: React.FC = () => {
           return <PianoRoll track={selectedTrack} clip={midiClip} />;
         }
         return (
-          <div className="h-full flex items-center justify-center text-xs text-[#7A7A86]">
-            Grabá un clip o arrastrá un archivo WAV/MP3 a "{selectedTrack.name}" para editar su forma de onda.
+          <div className="h-full bg-[#1a1f26] flex items-center justify-center text-xs text-[#8892a2]">
+            Grabá un clip o arrastrá un WAV/MP3 a "{selectedTrack.name}" para editar su forma de onda.
           </div>
         );
       }
     }
   };
 
+  const activeExtraTool = EXTRA_TOOLS.find((t) => t.id === activeDockTab) || null;
+  const openMenuUpward = dockCollapsed || (!dockMaximized && dockHeight < 240);
+
+  const renderTabPill = (tab: DockTabItem) => {
+    const active = activeDockTab === tab.id && !dockCollapsed;
+    const displayLabel =
+      tab.id === 'editor' && selectedClip?.type === 'audio' ? 'Editor Audio' : tab.label;
+    const fxCount = tab.id === 'fx' && selectedTrack ? selectedTrack.fxChain.length : 0;
+
+    return (
+      <button
+        key={tab.id}
+        type="button"
+        onClick={() => {
+          setActiveDockTab(tab.id);
+          setToolsMenuOpen(false);
+        }}
+        onMouseEnter={() => setHintText(tab.hint)}
+        title={tab.shortcut ? `${displayLabel} (${tab.shortcut})` : displayLabel}
+        className={
+          active
+            ? 'h-[28px] px-2.5 rounded-[5px] bg-gradient-to-b from-[#36404e] to-[#252c37] text-white border border-[#4b576b]/85 shadow-[0_1px_4px_rgba(0,0,0,0.55)] flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap transition-all'
+            : 'h-[28px] px-2 rounded-[5px] text-[#96a1b3] hover:text-white hover:bg-[#222934]/80 border border-transparent flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap transition-all'
+        }
+      >
+        <span
+          className={`w-1.5 h-1.5 rounded-full shrink-0 transition-all ${
+            active ? '' : 'bg-[#3a4352]'
+          }`}
+          style={
+            active
+              ? { backgroundColor: tab.color, boxShadow: `0 0 7px ${tab.color}` }
+              : undefined
+          }
+        />
+        <span
+          className="shrink-0"
+          style={active ? { color: tab.color } : undefined}
+        >
+          {tab.icon}
+        </span>
+        <span>{displayLabel}</span>
+        {tab.shortcut && (
+          <kbd className="hidden xl:inline-flex px-1 py-[0.5px] rounded bg-[#14181f] border border-[#2d3645] text-[8.5px] font-mono font-semibold text-[#7f8a9c] leading-none">
+            {tab.shortcut}
+          </kbd>
+        )}
+        {tab.badge && (
+          <span className="px-1 py-[0.5px] rounded bg-[#2dd4bf]/15 text-[#5eead4] border border-[#2dd4bf]/35 text-[8.5px] font-extrabold leading-none">
+            {tab.badge}
+          </span>
+        )}
+        {fxCount > 0 && (
+          <span className="px-1.5 py-[0.5px] rounded-full bg-[#ffb020]/20 text-[#ffd27a] border border-[#ffb020]/40 text-[9px] font-mono font-bold leading-none tabular-nums">
+            {fxCount}
+          </span>
+        )}
+      </button>
+    );
+  };
+
   return (
     <section
-      style={{ height: dockCollapsed ? 38 : dockHeight }}
-      className="bg-[#15151a] border-t border-[#272730] flex flex-col shrink-0 z-20 transition-[height] duration-75 shadow-[0_-4px_20px_rgba(0,0,0,0.3)]"
+      style={{
+        height: dockCollapsed ? 38 : dockMaximized ? 'calc(100vh - 52px)' : dockHeight,
+      }}
+      className="bg-[#1b2027] border-t border-[#12151a] flex flex-col shrink-0 z-20 transition-[height] duration-100 shadow-[0_-4px_20px_rgba(0,0,0,0.42)]"
     >
       {/* Drag resize handle */}
-      {!dockCollapsed && (
+      {!dockCollapsed && !dockMaximized && (
         <div
           onPointerDown={handleResizeStart}
           title="Arrastrá para redimensionar el panel inferior"
-          className="h-[5px] -mt-[2px] cursor-ns-resize bg-transparent hover:bg-[#F12C18]/55 transition-colors shrink-0 z-30 flex items-center justify-center group"
+          className="h-[4px] -mt-[2px] cursor-ns-resize bg-transparent hover:bg-[#ff7a1a]/65 transition-colors shrink-0 z-30 flex items-center justify-center group"
         >
-          <span className="w-8 h-[2px] rounded-full bg-[#383844] group-hover:bg-white/70 transition-colors" />
+          <span className="w-9 h-[2px] rounded-full bg-[#434d5e] group-hover:bg-white/80 transition-colors" />
         </div>
       )}
 
-      {/* Tab Bar */}
-      <div className="h-[36px] px-2 bg-gradient-to-b from-[#1d1d24] to-[#16161c] border-b border-[#272730] flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-0.5 overflow-x-auto">
-          {DOCK_TABS.map((tab) => {
-            const active = activeDockTab === tab.id && !dockCollapsed;
-            return (
+      {/* Hardware Workspace Bar */}
+      <div className="h-[38px] px-2.5 bg-gradient-to-b from-[#2a313c] via-[#222831] to-[#1a1f27] border-b border-[#101318] flex items-center justify-between gap-2 shrink-0 select-none">
+        {/* Left/Center: 3 Recessed Hardware Capsules */}
+        <div className="flex items-center gap-2 min-w-0">
+          {/* Capsule 1: Producción Principal */}
+          <div className="p-[3px] rounded-lg bg-[#13171d] border border-[#0c0f14] shadow-[inset_0_1px_3px_rgba(0,0,0,0.65)] flex items-center gap-0.5 shrink-0">
+            {CORE_TABS.map(renderTabPill)}
+          </div>
+
+          {/* Capsule 2: Suite Vocal */}
+          <div className="p-[3px] rounded-lg bg-[#13171d] border border-[#0c0f14] shadow-[inset_0_1px_3px_rgba(0,0,0,0.65)] flex items-center gap-0.5 shrink-0">
+            {VOCAL_TABS.map(renderTabPill)}
+          </div>
+
+          {/* Capsule 3: Sintetizador & Herramientas */}
+          <div className="p-[3px] rounded-lg bg-[#13171d] border border-[#0c0f14] shadow-[inset_0_1px_3px_rgba(0,0,0,0.65)] flex items-center gap-0.5 shrink-0">
+            {renderTabPill(SYNTH_TAB)}
+
+            {/* Herramientas Dropdown Trigger & Popover */}
+            <div ref={menuRef} className="relative">
               <button
-                key={tab.id}
-                onClick={() => setActiveDockTab(tab.id)}
-                className={`relative px-2.5 h-[36px] flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
-                  active
-                    ? 'text-white bg-gradient-to-b from-[#262631] to-[#1c1c24]'
-                    : 'text-[#9090a0] hover:text-white hover:bg-[#22222a]/70'
-                }`}
+                type="button"
+                onClick={() => setToolsMenuOpen((v) => !v)}
+                onMouseEnter={() =>
+                  setHintText('Más herramientas: Sampler 16 Pads, Librería CC0, Letras y Afinador')
+                }
+                aria-expanded={toolsMenuOpen}
+                className={
+                  activeExtraTool && !dockCollapsed
+                    ? 'h-[28px] px-2.5 rounded-[5px] bg-gradient-to-b from-[#36404e] to-[#252c37] text-white border border-[#4b576b]/85 shadow-[0_1px_4px_rgba(0,0,0,0.55)] flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap transition-all'
+                    : `h-[28px] px-2 rounded-[5px] border flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap transition-all ${
+                        toolsMenuOpen
+                          ? 'text-white bg-[#222934] border-[#3d4758]'
+                          : 'text-[#96a1b3] hover:text-white hover:bg-[#222934]/80 border-transparent'
+                      }`
+                }
               >
-                <span className={active ? 'text-[#F12C18]' : ''}>{tab.icon}</span>
-                {tab.label}
-                {active && (
-                  <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#F12C18] shadow-[0_0_8px_rgba(241,44,24,0.6)]" />
-                )}
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 transition-all ${
+                    activeExtraTool && !dockCollapsed ? '' : 'bg-[#3a4352]'
+                  }`}
+                  style={
+                    activeExtraTool && !dockCollapsed
+                      ? {
+                          backgroundColor: activeExtraTool.color,
+                          boxShadow: `0 0 7px ${activeExtraTool.color}`,
+                        }
+                      : undefined
+                  }
+                />
+                <span
+                  className="shrink-0"
+                  style={
+                    activeExtraTool && !dockCollapsed
+                      ? { color: activeExtraTool.color }
+                      : undefined
+                  }
+                >
+                  {activeExtraTool && !dockCollapsed ? activeExtraTool.icon : <Wrench size={12} />}
+                </span>
+                <span>
+                  {activeExtraTool && !dockCollapsed ? activeExtraTool.shortLabel : 'Herramientas'}
+                </span>
+                <ChevronDown
+                  size={12}
+                  className={`shrink-0 transition-transform ${
+                    toolsMenuOpen ? 'rotate-180 text-white' : 'text-[#7f8a9c]'
+                  }`}
+                />
               </button>
-            );
-          })}
+
+              {toolsMenuOpen && (
+                <div
+                  className={`absolute right-0 w-64 rounded-xl bg-[#1e242d] border border-[#3a4456] shadow-[0_14px_34px_rgba(0,0,0,0.78)] p-1.5 z-50 ${
+                    openMenuUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                  }`}
+                >
+                  <div className="px-2 py-1 text-[9.5px] font-extrabold uppercase tracking-wider text-[#7f8a9c]">
+                    Utilidades de Estudio
+                  </div>
+                  <div className="flex flex-col gap-0.5">
+                    {EXTRA_TOOLS.map((tool) => {
+                      const isActive = activeDockTab === tool.id && !dockCollapsed;
+                      return (
+                        <button
+                          key={tool.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveDockTab(tool.id);
+                            setToolsMenuOpen(false);
+                          }}
+                          className={`w-full px-2 py-2 rounded-lg flex items-start gap-2.5 text-left transition-colors ${
+                            isActive
+                              ? 'bg-[#2c3544] border border-[#4b576b]/80'
+                              : 'hover:bg-[#27303d] border border-transparent'
+                          }`}
+                        >
+                          <div
+                            className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 border"
+                            style={{
+                              backgroundColor: `${tool.color}1a`,
+                              borderColor: `${tool.color}55`,
+                              color: tool.color,
+                            }}
+                          >
+                            {tool.icon}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[11px] font-bold text-white truncate">
+                                {tool.label}
+                              </span>
+                              {isActive && (
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                                  style={{
+                                    backgroundColor: tool.color,
+                                    boxShadow: `0 0 6px ${tool.color}`,
+                                  }}
+                                />
+                              )}
+                            </div>
+                            <div className="text-[9.5px] text-[#8d98aa] leading-snug">
+                              {tool.desc}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
-        <button
-          onClick={() => setDockCollapsed(!dockCollapsed)}
-          title={dockCollapsed ? 'Expandir panel inferior' : 'Contraer panel inferior'}
-          className="p-1.5 rounded-md text-[#9090a0] hover:text-white hover:bg-[#262630] shrink-0 transition-colors"
-        >
-          {dockCollapsed ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-        </button>
+        {/* Right: Active Track Context Badge + Window Size Controls */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div
+            className="hidden lg:flex items-center gap-1.5 px-2.5 h-[26px] rounded-md bg-[#14181f] border border-[#262f3d] text-[10.5px] max-w-[170px]"
+            title={
+              selectedTrack
+                ? `Pista activa: ${selectedTrack.name}`
+                : 'Ninguna pista seleccionada'
+            }
+          >
+            {selectedTrack ? (
+              <>
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: selectedTrack.color,
+                    boxShadow: `0 0 6px ${selectedTrack.color}99`,
+                  }}
+                />
+                <span className="font-semibold text-[#e6ecf5] truncate">
+                  {selectedTrack.name}
+                </span>
+              </>
+            ) : (
+              <span className="text-[#6f7a8c] font-medium truncate">Sin pista activa</span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-0.5 p-[2px] rounded-md bg-[#13171d] border border-[#0c0f14]">
+            <button
+              type="button"
+              onClick={() => setDockMaximized(!dockMaximized)}
+              onMouseEnter={() =>
+                setHintText(dockMaximized ? 'Restaurar panel inferior' : 'Maximizar panel inferior')
+              }
+              title={dockMaximized ? 'Restaurar panel inferior' : 'Maximizar panel inferior'}
+              className="p-1 rounded text-[#9aa4b4] hover:text-white hover:bg-[#2a323f] transition-colors"
+            >
+              {dockMaximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (dockMaximized) setDockMaximized(false);
+                setDockCollapsed(!dockCollapsed);
+              }}
+              onMouseEnter={() =>
+                setHintText(dockCollapsed ? 'Expandir panel inferior' : 'Contraer panel inferior')
+              }
+              title={dockCollapsed ? 'Expandir panel inferior' : 'Contraer panel inferior'}
+              className="p-1 rounded text-[#9aa4b4] hover:text-white hover:bg-[#2a323f] transition-colors"
+            >
+              {dockCollapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Tab Content */}

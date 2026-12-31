@@ -2,13 +2,19 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Circle,
   Download,
+  Drum,
   FolderOpen,
+  FolderTree,
+  LayoutList,
+  MonitorDown,
+  Music,
   Pause,
   Play,
   Redo2,
   Repeat,
   Save,
   SkipBack,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Timer,
@@ -29,32 +35,87 @@ import {
 import type { NoteName, ScaleType } from '../../types/studio';
 import { VuMeter } from '../common/VuMeter';
 
-const TIME_SIGS: [number, number][] = [
-  [4, 4],
-  [3, 4],
-  [6, 8],
-  [2, 4],
-  [5, 4],
-];
+const MasterOscilloscope: React.FC = () => {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const buf = new Float32Array(64);
+    let raf = 0;
+
+    const draw = () => {
+      audioEngine.getMasterWaveform(buf);
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#0e1116';
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.beginPath();
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(w, h / 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ff9138';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (let i = 0; i < buf.length; i++) {
+        const x = (i / (buf.length - 1)) * w;
+        const y = h / 2 - buf[i] * (h * 0.44) * 1.4;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  return (
+    <canvas
+      ref={ref}
+      width={44}
+      height={24}
+      title="Osciloscopio Master en vivo"
+      className="hidden xl:block rounded-[3px] border border-[#12151a] shadow-[inset_0_1px_3px_rgba(0,0,0,0.8)] shrink-0"
+    />
+  );
+};
 
 export const TopBar: React.FC = () => {
   const project = useStudioStore((s) => s.project);
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const isRecording = useStudioStore((s) => s.isRecording);
+  const transportMode = useStudioStore((s) => s.transportMode);
+  const browserOpen = useStudioStore((s) => s.browserOpen);
+  const activeDockTab = useStudioStore((s) => s.activeDockTab);
+  const dockCollapsed = useStudioStore((s) => s.dockCollapsed);
+  const dockMaximized = useStudioStore((s) => s.dockMaximized);
+  const hintText = useStudioStore((s) => s.hintText);
   const recordingLatencyMs = useStudioStore((s) => s.recordingLatencyMs);
   const lastAutoSyncAt = useStudioStore((s) => s.lastAutoSyncAt);
   const canUndo = useStudioStore((s) => s.past.length > 0);
   const canRedo = useStudioStore((s) => s.future.length > 0);
+
   const undo = useStudioStore((s) => s.undo);
   const redo = useStudioStore((s) => s.redo);
   const setProjectName = useStudioStore((s) => s.setProjectName);
   const setBpm = useStudioStore((s) => s.setBpm);
-  const setTimeSignature = useStudioStore((s) => s.setTimeSignature);
   const setKeyScale = useStudioStore((s) => s.setKeyScale);
   const setLoop = useStudioStore((s) => s.setLoop);
   const setMetronome = useStudioStore((s) => s.setMetronome);
   const setCountInBars = useStudioStore((s) => s.setCountInBars);
   const setMasterVolume = useStudioStore((s) => s.setMasterVolume);
+  const setTransportMode = useStudioStore((s) => s.setTransportMode);
+  const setBrowserOpen = useStudioStore((s) => s.setBrowserOpen);
+  const setActiveDockTab = useStudioStore((s) => s.setActiveDockTab);
+  const setDockMaximized = useStudioStore((s) => s.setDockMaximized);
+  const setHintText = useStudioStore((s) => s.setHintText);
   const setModal = useStudioStore((s) => s.setModal);
   const addToast = useStudioStore((s) => s.addToast);
 
@@ -87,7 +148,6 @@ export const TopBar: React.FC = () => {
     setBpmDraft(String(project.bpm));
   }, [project.bpm]);
 
-  // Direct DOM 60fps timecode/bar readout updates (zero React re-renders)
   useEffect(() => {
     const paint = (beat: number) => {
       const state = useStudioStore.getState();
@@ -113,7 +173,6 @@ export const TopBar: React.FC = () => {
     };
   }, []);
 
-  // Close popovers on outside click
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (metroRef.current && !metroRef.current.contains(e.target as Node)) {
@@ -146,8 +205,7 @@ export const TopBar: React.FC = () => {
     try {
       await saveProject(useStudioStore.getState().project);
       addToast('Proyecto guardado en IndexedDB', 'success');
-    } catch (err) {
-      console.error(err);
+    } catch {
       addToast('Error al guardar el proyecto', 'error');
     } finally {
       setSaving(false);
@@ -166,150 +224,191 @@ export const TopBar: React.FC = () => {
   };
 
   return (
-    <header className="daw-surface h-[54px] border-b border-[#272730] px-2 flex items-center justify-between gap-1 shrink-0 z-30">
-      {/* LEFT: Brand, Project Name, Undo/Redo */}
-      <div className="flex items-center gap-1.5 min-w-0 shrink-0">
-        <div className="flex items-center gap-1.5 shrink-0">
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-b from-[#ff4632] to-[#cf2110] border border-[#ff7e70]/40 flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_2px_8px_rgba(241,44,24,0.35)]">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-              <rect x="3" y="10" width="2.4" height="4" rx="1.2" fill="white" />
-              <rect x="7" y="6" width="2.4" height="12" rx="1.2" fill="white" />
-              <rect x="11" y="3.5" width="2.4" height="17" rx="1.2" fill="white" />
-              <rect x="15" y="7" width="2.4" height="10" rx="1.2" fill="white" />
-              <rect x="19" y="10" width="2.4" height="4" rx="1.2" fill="white" />
-            </svg>
-          </div>
-          <div className="hidden 2xl:flex flex-col leading-none">
-            <span className="text-[11px] font-extrabold tracking-tight text-white">
-              ONDA
-            </span>
-            <span className="text-[9px] font-semibold tracking-widest text-[#F12C18]">
-              STUDIO
-            </span>
-          </div>
+    <header className="daw-surface h-[52px] border-b border-[#12151a] px-2 flex items-center justify-between gap-1 shrink-0 z-30">
+      {/* LEFT: Onda Icon + Dual-line Hint/Project LCD + Quick File/History */}
+      <div className="flex items-center gap-1 min-w-0 shrink-0">
+        <div
+          className="w-7 h-7 rounded-md bg-gradient-to-b from-[#ff9638] to-[#dc5606] border border-[#592302] flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,245,220,0.45),0_2px_8px_rgba(255,122,26,0.38)] shrink-0"
+          title="Onda Studio v2.0"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+            <rect x="3" y="10" width="2.5" height="4" rx="1.2" fill="#140a02" />
+            <rect x="7" y="6" width="2.5" height="12" rx="1.2" fill="#140a02" />
+            <rect x="11" y="3.5" width="2.5" height="17" rx="1.2" fill="#140a02" />
+            <rect x="15" y="7" width="2.5" height="10" rx="1.2" fill="#140a02" />
+            <rect x="19" y="10" width="2.5" height="4" rx="1.2" fill="#140a02" />
+          </svg>
         </div>
 
-        <div className="h-5 w-px bg-[#2b2b36] hidden sm:block" />
-
-        {editingName ? (
-          <input
-            autoFocus
-            value={nameDraft}
-            onChange={(e) => setNameDraft(e.target.value)}
-            onBlur={handleCommitName}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleCommitName();
-              if (e.key === 'Escape') {
-                setNameDraft(project.name);
-                setEditingName(false);
-              }
-            }}
-            className="bg-[#0e0e12] border border-[#F12C18] rounded-md px-1.5 py-1 text-xs font-semibold text-white outline-none min-w-[100px] max-w-[136px]"
-          />
-        ) : (
-          <button
-            onClick={() => setEditingName(true)}
-            title="Clic para renombrar el proyecto"
-            className="text-xs font-semibold text-[#f2f2f7] hover:bg-[#25252f] px-1.5 py-1 rounded-md truncate min-w-[100px] max-w-[136px] shrink-0 text-left transition-colors"
-          >
-            {project.name}
-          </button>
-        )}
+        {/* Dual-line Project & Hint LCD */}
+        <div className="daw-lcd rounded px-2 py-0.5 h-[36px] w-[132px] 2xl:w-[196px] flex flex-col justify-center shrink-0 overflow-hidden">
+          {editingName ? (
+            <input
+              autoFocus
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              onBlur={handleCommitName}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleCommitName();
+                if (e.key === 'Escape') {
+                  setNameDraft(project.name);
+                  setEditingName(false);
+                }
+              }}
+              className="bg-transparent border-b border-[#ff7a1a] text-[10.5px] font-bold text-white outline-none leading-none"
+            />
+          ) : (
+            <button
+              onClick={() => setEditingName(true)}
+              onMouseEnter={() => setHintText('Clic para renombrar el proyecto')}
+              className="text-[10.5px] font-bold text-[#f2f5f9] truncate text-left leading-tight hover:text-[#ff9138]"
+            >
+              {project.name}
+            </button>
+          )}
+          <span className="text-[8.5px] font-mono text-[#ffaa5c]/90 truncate leading-tight">
+            {hintText}
+          </span>
+        </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
           <button
+            onClick={handleSave}
+            disabled={saving}
+            onMouseEnter={() => setHintText('Guardar proyecto local (Ctrl+S)')}
+            className="p-1 rounded hover:bg-[#353d4b] text-[#b4becc] hover:text-white transition-colors"
+            title="Guardar (Ctrl+S)"
+          >
+            <Save size={13} />
+          </button>
+          <button
+            onClick={() => setModal('projects', true)}
+            onMouseEnter={() => setHintText('Abrir proyectos guardados')}
+            className="p-1 rounded hover:bg-[#353d4b] text-[#b4becc] hover:text-white transition-colors"
+            title="Cargar proyecto"
+          >
+            <FolderOpen size={13} />
+          </button>
+          <button
             onClick={undo}
             disabled={!canUndo}
+            onMouseEnter={() => setHintText('Deshacer (Ctrl+Z)')}
+            className="p-1 rounded hover:bg-[#353d4b] text-[#b4becc] hover:text-white disabled:opacity-30"
             title="Deshacer (Ctrl+Z)"
-            className="p-1.5 rounded-md hover:bg-[#262630] text-[#b4b4c2] hover:text-white disabled:opacity-30 disabled:pointer-events-none transition-colors"
           >
-            <Undo2 size={14} />
+            <Undo2 size={13} />
           </button>
           <button
             onClick={redo}
             disabled={!canRedo}
+            onMouseEnter={() => setHintText('Rehacer (Ctrl+Shift+Z)')}
+            className="p-1 rounded hover:bg-[#353d4b] text-[#b4becc] hover:text-white disabled:opacity-30"
             title="Rehacer (Ctrl+Shift+Z)"
-            className="p-1.5 rounded-md hover:bg-[#262630] text-[#b4b4c2] hover:text-white disabled:opacity-30 disabled:pointer-events-none transition-colors"
           >
-            <Redo2 size={14} />
+            <Redo2 size={13} />
           </button>
         </div>
       </div>
 
-      {/* CENTER: Transport + LCD Digital Display */}
-      <div className="flex items-center gap-1.5 shrink-0">
-        {/* Transport buttons */}
-        <div className="flex items-center gap-1 bg-[#101014] border border-[#282832] shadow-[inset_0_1px_4px_rgba(0,0,0,0.55)] rounded-lg px-1.5 py-1">
+      {/* CENTER: PAT/SONG + Transport + LCD + Oscilloscope + VU */}
+      <div className="flex items-center gap-1 shrink-0">
+        {/* Stacked PAT / SONG switch */}
+        <div className="flex flex-col gap-[2px] bg-[#14171d] border border-[#0e1116] rounded p-[2px] shrink-0">
           <button
-            onClick={() => audioEngine.seek(0)}
-            title="Volver al inicio"
-            className="w-7 h-7 rounded-md flex items-center justify-center text-[#c4c4d0] hover:text-white hover:bg-[#25252f] transition-colors"
-          >
-            <SkipBack size={14} />
-          </button>
-          <button
-            onClick={() => audioEngine.handleSpaceToggle()}
-            title="Reproducir / Pausar / Parar grabación (Espacio)"
-            className={`w-8 h-7 rounded-md flex items-center justify-center transition-colors ${
-              isPlaying
-                ? 'bg-[#2e2e3a] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.09)]'
-                : 'text-white hover:bg-[#25252f]'
+            onClick={() => setTransportMode('pattern')}
+            onMouseEnter={() => setHintText('Modo PAT: reproduce en loop el Channel Rack (Shift+L)')}
+            className={`px-1.5 h-[14px] rounded-[2px] text-[8px] font-extrabold tracking-wide leading-none transition-all ${
+              transportMode === 'pattern'
+                ? 'bg-[#ff7a1a] text-[#140a02] shadow-[0_0_6px_rgba(255,122,26,0.65)]'
+                : 'text-[#7f8998] hover:text-white'
             }`}
           >
-            {isPlaying ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
+            PAT
           </button>
           <button
-            onClick={() => audioEngine.stop()}
-            title="Detener y volver al inicio (Enter / Home)"
-            className="w-7 h-7 rounded-md flex items-center justify-center text-[#c4c4d0] hover:text-white hover:bg-[#25252f] transition-colors"
-          >
-            <Square size={12} fill="currentColor" />
-          </button>
-          <button
-            onClick={() => audioEngine.toggleRecord()}
-            title="Grabar (R) — sobrescribe lo de abajo en la pista"
-            className={`w-7 h-7 rounded-full flex items-center justify-center transition-all ${
-              isRecording
-                ? 'bg-[#F12C18] text-white animate-rec-pulse'
-                : 'text-[#F12C18] hover:bg-[#F12C18]/15'
+            onClick={() => setTransportMode('song')}
+            onMouseEnter={() => setHintText('Modo SONG: reproduce toda la Playlist (Shift+L)')}
+            className={`px-1.5 h-[14px] rounded-[2px] text-[8px] font-extrabold tracking-wide leading-none transition-all ${
+              transportMode === 'song'
+                ? 'bg-[#7ce838] text-[#101a08] shadow-[0_0_6px_rgba(124,232,56,0.6)]'
+                : 'text-[#7f8998] hover:text-white'
             }`}
           >
-            <Circle size={13} fill="currentColor" />
-          </button>
-          <button
-            onClick={() => setLoop(!project.loopEnabled)}
-            title="Activar/Desactivar Loop (L)"
-            className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors ${
-              project.loopEnabled
-                ? 'bg-[#F12C18]/20 text-[#ff6050] border border-[#F12C18]/45'
-                : 'text-[#9292a0] hover:text-white hover:bg-[#25252f]'
-            }`}
-          >
-            <Repeat size={13} />
+            SONG
           </button>
         </div>
 
-        {/* LCD Digital Display */}
-        <div className="daw-lcd flex items-center gap-1.5 rounded-lg px-2 py-1 h-[38px]">
-          <div className="flex flex-col items-end pr-1.5 border-r border-[#272731]">
+        {/* Transport buttons */}
+        <div className="flex items-center gap-0.5 bg-[#151920] border border-[#0e1116] rounded-md px-1 py-1 shadow-[inset_0_1px_4px_rgba(0,0,0,0.6)]">
+          <button
+            onClick={() => audioEngine.seek(0)}
+            title="Inicio"
+            className="w-6 h-6 rounded flex items-center justify-center text-[#c7d0dd] hover:text-white hover:bg-[#2c3442]"
+          >
+            <SkipBack size={13} />
+          </button>
+          <button
+            onClick={() => audioEngine.handleSpaceToggle()}
+            title="Play / Pausa / Parar grabación (Espacio)"
+            className={`w-7 h-6 rounded flex items-center justify-center transition-all ${
+              isPlaying
+                ? 'bg-[#ff7a1a] text-[#140a02] shadow-[0_0_8px_rgba(255,122,26,0.55)]'
+                : 'text-[#eef2f7] hover:bg-[#2c3442]'
+            }`}
+          >
+            {isPlaying ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
+          </button>
+          <button
+            onClick={() => audioEngine.stop()}
+            title="Detener (Enter / Home)"
+            className="w-6 h-6 rounded flex items-center justify-center text-[#c7d0dd] hover:text-white hover:bg-[#2c3442]"
+          >
+            <Square size={11} fill="currentColor" />
+          </button>
+          <button
+            onClick={() => audioEngine.toggleRecord()}
+            title="Grabar (R) — sobrescribe la pista armada"
+            className={`w-6 h-6 rounded-full flex items-center justify-center transition-all ${
+              isRecording
+                ? 'bg-[#ff3b30] text-white animate-rec-pulse'
+                : 'text-[#ff3b30] hover:bg-[#ff3b30]/20'
+            }`}
+          >
+            <Circle size={12} fill="currentColor" />
+          </button>
+          <button
+            onClick={() => setLoop(!project.loopEnabled)}
+            title="Loop (L)"
+            className={`w-6 h-6 rounded flex items-center justify-center transition-colors ${
+              project.loopEnabled
+                ? 'bg-[#ff7a1a]/25 text-[#ff9138] border border-[#ff7a1a]/50'
+                : 'text-[#8e99a8] hover:text-white hover:bg-[#2c3442]'
+            }`}
+          >
+            <Repeat size={12} />
+          </button>
+        </div>
+
+        {/* LCD Digital Readout */}
+        <div className="daw-lcd flex items-center gap-1.5 rounded-md px-2 py-0.5 h-[36px]">
+          <div className="flex flex-col items-end pr-1.5 border-r border-[#262d38]">
             <span
               ref={barRef}
-              className="text-[12px] font-mono font-bold text-[#f5f5f9] leading-tight tabular-nums"
+              className="text-[11px] font-mono font-bold text-[#7ce838] leading-tight tabular-nums"
             >
               1.1.1
             </span>
             <span
               ref={timeRef}
-              className="text-[10px] font-mono text-[#8e8e9d] leading-tight tabular-nums"
+              className="text-[9.5px] font-mono text-[#96a1b2] leading-tight tabular-nums"
             >
               00:00.0
             </span>
           </div>
 
-          {/* BPM + Tap Tempo */}
           <div
             key={`bpm-${flashKey}`}
-            className={`flex items-center gap-1 pr-1.5 border-r border-[#272731] ${
+            className={`flex items-center gap-0.5 pr-1.5 border-r border-[#262d38] ${
               flashKey > 0 ? 'daw-lcd-flash' : ''
             }`}
           >
@@ -323,181 +422,139 @@ export const TopBar: React.FC = () => {
                 onBlur={handleCommitBpm}
                 onKeyDown={(e) => e.key === 'Enter' && handleCommitBpm()}
                 aria-label="BPM"
-                className="w-9 bg-transparent text-center text-[12px] font-mono font-bold text-white outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                className="w-8 bg-transparent text-center text-[11.5px] font-mono font-bold text-[#ffaa5c] outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
               />
-              <span className="text-[8.5px] font-semibold text-[#757584] tracking-wider leading-none">
-                BPM
-              </span>
+              <span className="text-[7.5px] font-semibold text-[#788394] leading-none">BPM</span>
             </div>
             <button
               onClick={handleTapTempo}
-              title="Tap Tempo (hacé clic al ritmo)"
-              className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#1f1f27] hover:bg-[#2d2d38] text-[#c8c8d4] hover:text-white border border-[#2f2f3a] transition-colors"
+              title="Tap Tempo"
+              className="px-1 py-0.5 rounded text-[8.5px] font-bold bg-[#222832] hover:bg-[#313947] text-[#cfd7e3] border border-[#343c4a]"
             >
               TAP
             </button>
           </div>
 
-          {/* Time Signature */}
-          <div className="hidden md:flex flex-col items-center pr-1.5 border-r border-[#272731]">
-            <select
-              value={`${project.timeSignature[0]}/${project.timeSignature[1]}`}
-              onChange={(e) => {
-                const [num, den] = e.target.value.split('/').map(Number);
-                setTimeSignature([num, den]);
-              }}
-              aria-label="Compás"
-              className="bg-transparent text-[11px] font-mono font-bold text-white outline-none cursor-pointer"
-            >
-              {TIME_SIGS.map(([n, d]) => (
-                <option key={`${n}/${d}`} value={`${n}/${d}`} className="bg-[#18181d]">
-                  {n}/{d}
-                </option>
-              ))}
-            </select>
-            <span className="text-[8.5px] font-semibold text-[#757584] tracking-wider leading-none">
-              COMPÁS
-            </span>
-          </div>
-
-          {/* Key & Scale */}
           <div
             key={`key-${flashKey}`}
-            className={`hidden lg:flex items-center gap-1 pr-1.5 border-r border-[#272731] ${
+            className={`hidden lg:flex flex-col items-center pr-1.5 border-r border-[#262d38] ${
               flashKey > 0 ? 'daw-lcd-flash' : ''
             }`}
           >
-            <div className="flex flex-col items-center">
-              <div className="flex items-center gap-0.5">
-                <select
-                  value={project.key}
-                  onChange={(e) => setKeyScale(e.target.value as NoteName, project.scale)}
-                  aria-label="Tonalidad"
-                  className="bg-transparent text-[11px] font-mono font-bold text-white outline-none cursor-pointer"
-                >
-                  {NOTE_NAMES.map((n) => (
-                    <option key={n} value={n} className="bg-[#18181d]">
-                      {n}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={project.scale}
-                  onChange={(e) => setKeyScale(project.key, e.target.value as ScaleType)}
-                  aria-label="Escala"
-                  className="bg-transparent text-[10px] font-semibold text-[#d4d4df] outline-none cursor-pointer"
-                >
-                  {(['minor', 'major', 'chromatic'] as ScaleType[]).map((sc) => (
-                    <option key={sc} value={sc} className="bg-[#18181d]">
-                      {SCALE_LABELS[sc]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <span className="text-[8.5px] font-semibold text-[#757584] tracking-wider leading-none">
-                TONALIDAD
-              </span>
+            <div className="flex items-center">
+              <select
+                value={project.key}
+                onChange={(e) => setKeyScale(e.target.value as NoteName, project.scale)}
+                aria-label="Tonalidad"
+                className="bg-transparent text-[10.5px] font-mono font-bold text-white outline-none cursor-pointer"
+              >
+                {NOTE_NAMES.map((n) => (
+                  <option key={n} value={n} className="bg-[#1b1f26]">
+                    {n}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={project.scale}
+                onChange={(e) => setKeyScale(project.key, e.target.value as ScaleType)}
+                aria-label="Escala"
+                className="bg-transparent text-[9.5px] font-semibold text-[#c5cedb] outline-none cursor-pointer"
+              >
+                {(['minor', 'major', 'chromatic'] as ScaleType[]).map((sc) => (
+                  <option key={sc} value={sc} className="bg-[#1b1f26]">
+                    {SCALE_LABELS[sc]}
+                  </option>
+                ))}
+              </select>
             </div>
+            <span className="text-[7.5px] font-semibold text-[#788394] leading-none">ESCALA</span>
           </div>
 
-          {/* Metronome & Count-in */}
+          {/* Metronome */}
           <div className="relative" ref={metroRef}>
             <div className="flex items-center gap-0.5">
               <button
                 onClick={() => setMetronome(!project.metronomeEnabled)}
-                title="Activar/Desactivar Metrónomo (K)"
-                className={`px-2 py-1 rounded text-[10px] font-bold flex items-center gap-1 transition-colors ${
+                title="Metrónomo (K)"
+                className={`px-1.5 py-1 rounded text-[9.5px] font-bold flex items-center gap-0.5 transition-colors ${
                   project.metronomeEnabled
-                    ? 'bg-[#F12C18] text-white'
-                    : 'bg-[#1f1f27] text-[#9898a6] hover:text-white'
+                    ? 'bg-[#ff7a1a] text-[#140a02]'
+                    : 'bg-[#222832] text-[#98a2b2] hover:text-white'
                 }`}
               >
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <path d="M12 3L5 21h14L12 3z" />
                   <path d="M12 17l5-9" />
                 </svg>
                 {project.countInBars > 0 && (
-                  <span className="text-[9px] font-mono">{project.countInBars}c</span>
+                  <span className="text-[8.5px] font-mono">{project.countInBars}c</span>
                 )}
               </button>
               <button
                 onClick={() => setShowMetroMenu((v) => !v)}
-                title="Ajustes de metrónomo y cuenta regresiva"
-                className="px-1 py-1 text-[9px] text-[#9898a6] hover:text-white"
+                className="text-[8.5px] text-[#8d97a6] hover:text-white"
               >
                 ▾
               </button>
             </div>
             {showMetroMenu && (
-              <div className="absolute right-0 top-full mt-2 w-52 bg-[#1c1c23] border border-[#32323d] rounded-lg shadow-2xl p-3 z-50 space-y-3">
+              <div className="absolute right-0 top-full mt-2 w-48 bg-[#232831] border border-[#3a4352] rounded-lg shadow-2xl p-3 z-50 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-white">Metrónomo</span>
                   <button
                     onClick={() => setMetronome(!project.metronomeEnabled)}
                     className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                      project.metronomeEnabled ? 'bg-[#F12C18] text-white' : 'bg-[#2c2c36] text-[#9a9aa6]'
+                      project.metronomeEnabled ? 'bg-[#ff7a1a] text-[#140a02]' : 'bg-[#313946] text-[#a6b0bf]'
                     }`}
                   >
                     {project.metronomeEnabled ? 'ON' : 'OFF'}
                   </button>
                 </div>
-                <div className="space-y-1">
-                  <div className="flex justify-between text-[10px] text-[#9a9aa6]">
-                    <span>Volumen</span>
-                    <span className="font-mono text-white">
-                      {Math.round(project.metronomeVolume * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    value={project.metronomeVolume}
-                    onChange={(e) => setMetronome(project.metronomeEnabled, parseFloat(e.target.value))}
-                    className="bl-slider bl-slider-accent w-full"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <span className="text-[10px] text-[#9a9aa6]">Cuenta regresiva (Count-in)</span>
-                  <div className="grid grid-cols-3 gap-1">
-                    {([0, 1, 2] as const).map((bars) => (
-                      <button
-                        key={bars}
-                        onClick={() => setCountInBars(bars)}
-                        className={`py-1 rounded text-[10px] font-semibold transition-colors ${
-                          project.countInBars === bars
-                            ? 'bg-[#F12C18] text-white'
-                            : 'bg-[#2a2a33] text-[#b8b8c4] hover:text-white'
-                        }`}
-                      >
-                        {bars === 0 ? 'Off' : `${bars} comp.`}
-                      </button>
-                    ))}
-                  </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={project.metronomeVolume}
+                  onChange={(e) => setMetronome(project.metronomeEnabled, parseFloat(e.target.value))}
+                  className="bl-slider bl-slider-accent w-full"
+                />
+                <div className="grid grid-cols-3 gap-1">
+                  {([0, 1, 2] as const).map((bars) => (
+                    <button
+                      key={bars}
+                      onClick={() => setCountInBars(bars)}
+                      className={`py-1 rounded text-[10px] font-semibold ${
+                        project.countInBars === bars
+                          ? 'bg-[#ff7a1a] text-[#140a02]'
+                          : 'bg-[#2f3744] text-[#c2cbd9]'
+                      }`}
+                    >
+                      {bars === 0 ? 'Off' : `${bars}c`}
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
           </div>
         </div>
-      </div>
 
-      {/* RIGHT: Master VU + Latency + Mastering + Save/Load/Export */}
-      <div className="flex items-center gap-1 shrink-0">
-        <div className="relative hidden md:flex items-center gap-1 pr-0.5" ref={masterRef}>
-          <VuMeter width={36} height={14} orientation="horizontal" />
+        {/* Live Mini Master Oscilloscope + VU */}
+        <MasterOscilloscope />
+        <div className="relative hidden md:flex items-center gap-0.5" ref={masterRef}>
+          <VuMeter width={32} height={14} orientation="horizontal" />
           <button
             onClick={() => setShowMasterVol((v) => !v)}
-            title={`Volumen Master: ${formatDb(project.masterVolume)}`}
-            className="p-1.5 rounded-md hover:bg-[#262630] text-[#c4c4d0] hover:text-white transition-colors"
+            title={`Master: ${formatDb(project.masterVolume)}`}
+            className="p-1 rounded hover:bg-[#353d4b] text-[#c2cbd9] hover:text-white"
           >
-            <Volume2 size={14} />
+            <Volume2 size={13} />
           </button>
           {showMasterVol && (
-            <div className="absolute right-0 top-full mt-2 w-48 bg-[#1c1c23] border border-[#32323d] rounded-lg shadow-2xl p-3 z-50 space-y-2">
+            <div className="absolute right-0 top-full mt-2 w-44 bg-[#232831] border border-[#3a4352] rounded-lg shadow-2xl p-3 z-50 space-y-2">
               <div className="flex justify-between text-[11px]">
-                <span className="font-semibold text-white">Master Volume</span>
-                <span className="font-mono text-[#f4f4f6]">{formatDb(project.masterVolume)}</span>
+                <span className="font-semibold text-white">Master</span>
+                <span className="font-mono text-[#7ce838]">{formatDb(project.masterVolume)}</span>
               </div>
               <input
                 type="range"
@@ -511,65 +568,113 @@ export const TopBar: React.FC = () => {
             </div>
           )}
         </div>
+      </div>
+
+      {/* RIGHT: 5 Window Switchers (F5-F9) + Actions (Latencia, Master, App, Exportar) */}
+      <div className="flex items-center gap-1 shrink-0">
+        {/* 5 Window Switcher Buttons */}
+        <div className="hidden lg:flex items-center gap-0.5 bg-[#151920] border border-[#0e1116] rounded-md p-0.5 mr-0.5">
+          <button
+            onClick={() => setDockMaximized(false)}
+            onMouseEnter={() => setHintText('Playlist (F5)')}
+            title="Playlist (F5)"
+            className={`w-6 h-6 rounded flex items-center justify-center transition-colors ${
+              !dockMaximized ? 'bg-[#353d4b] text-[#ff9138]' : 'text-[#8e99a8] hover:text-white'
+            }`}
+          >
+            <LayoutList size={12.5} />
+          </button>
+          <button
+            onClick={() => setActiveDockTab('channel-rack')}
+            onMouseEnter={() => setHintText('Channel Rack / Step Sequencer (F6)')}
+            title="Channel Rack (F6)"
+            className={`w-6 h-6 rounded flex items-center justify-center transition-colors ${
+              !dockCollapsed && activeDockTab === 'channel-rack'
+                ? 'bg-[#ff7a1a] text-[#140a02]'
+                : 'text-[#8e99a8] hover:text-white'
+            }`}
+          >
+            <Drum size={12.5} />
+          </button>
+          <button
+            onClick={() => setActiveDockTab('editor')}
+            onMouseEnter={() => setHintText('Piano Roll / Editor (F7)')}
+            title="Piano Roll (F7)"
+            className={`w-6 h-6 rounded flex items-center justify-center transition-colors ${
+              !dockCollapsed && activeDockTab === 'editor'
+                ? 'bg-[#65cea0] text-[#0c2118]'
+                : 'text-[#8e99a8] hover:text-white'
+            }`}
+          >
+            <Music size={12.5} />
+          </button>
+          <button
+            onClick={() => setActiveDockTab('mixer')}
+            onMouseEnter={() => setHintText('Mezclador + Inspector FX (F9)')}
+            title="Mezclador (F9)"
+            className={`w-6 h-6 rounded flex items-center justify-center transition-colors ${
+              !dockCollapsed && activeDockTab === 'mixer'
+                ? 'bg-[#7ce838] text-[#101a08]'
+                : 'text-[#8e99a8] hover:text-white'
+            }`}
+          >
+            <SlidersHorizontal size={12.5} />
+          </button>
+          <button
+            onClick={() => setBrowserOpen(!browserOpen)}
+            onMouseEnter={() => setHintText('Explorador lateral Packs / Sintet. / FX (F8)')}
+            title="Explorador lateral (F8)"
+            className={`w-6 h-6 rounded flex items-center justify-center transition-colors ${
+              browserOpen ? 'bg-[#353d4b] text-[#7ce838]' : 'text-[#8e99a8] hover:text-white'
+            }`}
+          >
+            <FolderTree size={12.5} />
+          </button>
+        </div>
 
         <button
           onClick={() => setModal('latency', true)}
-          title="Calibrar latencia del micrófono y monitoreo directo"
-          className={`flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-semibold transition-all border ${
+          title="Calibrar latencia del micrófono"
+          className={`flex items-center gap-1 px-1.5 py-1.5 rounded text-[10.5px] font-semibold border transition-all ${
             recordingLatencyMs !== 0
-              ? 'bg-[#06B6D4]/16 border-[#06B6D4]/65 text-[#67E8F9] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-              : 'daw-btn text-[#d8d8e2] hover:text-white'
+              ? 'bg-[#06b6d4]/18 border-[#06b6d4]/60 text-[#67e8f9]'
+              : 'daw-btn text-[#d8e0eb] hover:text-white'
           }`}
         >
-          <Timer size={13} />
-          <span className="hidden sm:inline font-mono text-[11px]">
-            {recordingLatencyMs !== 0 ? `${recordingLatencyMs}ms` : 'Latencia'}
+          <Timer size={12} />
+          <span className="hidden sm:inline font-mono text-[10px]">
+            {recordingLatencyMs !== 0 ? `${recordingLatencyMs}ms` : 'Lat.'}
           </span>
-          {recordingLatencyMs !== 0 && (
-            <span className="w-1.5 h-1.5 rounded-full bg-[#22D3EE]" />
-          )}
         </button>
 
         <button
           onClick={() => setModal('mastering', true)}
-          className={`flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-semibold transition-all border ${
+          title="Masterizar mezcla"
+          className={`flex items-center gap-1 px-1.5 py-1.5 rounded text-[10.5px] font-semibold border transition-all ${
             project.mastering.enabled
-              ? 'bg-[#F12C18]/18 border-[#F12C18] text-[#ff7062]'
-              : 'daw-btn text-[#f4f4f6]'
+              ? 'bg-[#ff7a1a]/20 border-[#ff7a1a] text-[#ffba78]'
+              : 'daw-btn text-[#eef2f7]'
           }`}
         >
-          <Sparkles size={13} />
-          <span className="hidden 2xl:inline">Masterizar</span>
-          <span className="hidden sm:inline 2xl:hidden">Master</span>
-          {project.mastering.enabled && (
-            <span className="w-1.5 h-1.5 rounded-full bg-[#F12C18]" />
-          )}
+          <Sparkles size={12} />
+          <span className="hidden sm:inline">Master</span>
         </button>
 
         <button
-          onClick={handleSave}
-          disabled={saving}
-          title="Guardar proyecto en IndexedDB (Ctrl+S)"
-          className="daw-btn flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-medium text-[#d8d8e2] hover:text-white"
+          onClick={() => setModal('install', true)}
+          onMouseEnter={() => setHintText('Descargar instalador Desktop (.exe / .deb / .AppImage / PWA)')}
+          title="Descargar App de Escritorio con Instalador"
+          className="flex items-center gap-1 px-1.5 py-1.5 rounded text-[10.5px] font-bold bg-[#7ce838]/15 hover:bg-[#7ce838]/28 border border-[#7ce838]/50 text-[#9df564] transition-all"
         >
-          <Save size={13} />
-          <span className="hidden 2xl:inline">{saving ? '...' : 'Guardar'}</span>
-        </button>
-
-        <button
-          onClick={() => setModal('projects', true)}
-          title="Cargar proyecto guardado"
-          className="daw-btn flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-medium text-[#d8d8e2] hover:text-white"
-        >
-          <FolderOpen size={13} />
-          <span className="hidden 2xl:inline">Cargar</span>
+          <MonitorDown size={12} />
+          <span className="hidden sm:inline">App</span>
         </button>
 
         <button
           onClick={() => setModal('export', true)}
-          className="daw-btn-primary flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-bold text-white"
+          className="daw-btn-primary flex items-center gap-1 px-2 py-1.5 rounded text-[11px] font-extrabold text-[#160a02]"
         >
-          <Download size={13} />
+          <Download size={12.5} />
           <span className="hidden sm:inline">Exportar</span>
         </button>
       </div>

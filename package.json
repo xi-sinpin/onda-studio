@@ -1,13 +1,17 @@
 {
   "name": "onda-studio",
   "private": true,
-  "version": "0.0.0",
+  "version": "2.0.0",
   "type": "module",
+  "main": "electron/main.cjs",
+  "author": "Onda Studio",
+  "description": "Onda Studio — DAW gratuito con Channel Rack, Playlist, Piano Roll, Mezclador FX, Vocal Fresh V3, PitchTune Pro y 41 FX",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "dist:desktop": "npm run build && electron-builder --win dir zip --linux deb AppImage --publish never && makensis scripts/installer.nsi"
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
@@ -25,8 +29,57 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
     "oxlint": "^1.98.0",
     "typescript": "~7.1.2",
     "vite": "^8.4.5"
+  },
+  "build": {
+    "appId": "studio.onda.daw",
+    "productName": "Onda Studio",
+    "directories": {
+      "output": "release-artifacts"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "build/icon.png",
+      "build/icon.ico",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "dir",
+        "zip"
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false,
+      "artifactName": "Onda-Studio-${version}-win-portable.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Onda Studio",
+      "artifactName": "Onda-Studio-Setup-${version}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "deb",
+        "AppImage"
+      ],
+      "category": "AudioVideo",
+      "icon": "build/icon.png",
+      "maintainer": "Onda Studio <support@ondastudio.local>",
+      "synopsis": "Onda Studio DAW"
+    },
+    "deb": {
+      "artifactName": "onda-studio_${version}_amd64.${ext}"
+    },
+    "appImage": {
+      "artifactName": "Onda-Studio-${version}.${ext}"
+    }
   }
 }

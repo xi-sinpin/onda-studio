@@ -26,34 +26,34 @@ export const Ruler: React.FC<RulerProps> = ({ totalBeats, zoomX }) => {
 
     ctx.clearRect(0, 0, width, height);
     const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
-    bgGrad.addColorStop(0, '#1d1d24');
-    bgGrad.addColorStop(1, '#141419');
+    bgGrad.addColorStop(0, '#2a303a');
+    bgGrad.addColorStop(1, '#1e232b');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, width, height);
 
-    ctx.font = '600 10px "JetBrains Mono", monospace';
+    ctx.font = '700 10px "JetBrains Mono", monospace';
 
     for (let b = 0; b <= totalBeats; b++) {
       const x = Math.round(b * zoomX) + 0.5;
       const isBar = Math.abs(b % bpb) < 0.001;
       if (isBar) {
         const barNum = Math.round(b / bpb) + 1;
-        ctx.strokeStyle = '#484858';
+        ctx.strokeStyle = '#535e6f';
         ctx.beginPath();
         ctx.moveTo(x, 12);
         ctx.lineTo(x, height);
         ctx.stroke();
-        ctx.fillStyle = '#e8e8f2';
+        ctx.fillStyle = '#eef2f7';
         ctx.fillText(String(barNum), x + 4.5, 25);
       } else if (zoomX >= 22) {
-        ctx.strokeStyle = '#2d2d38';
+        ctx.strokeStyle = '#363f4c';
         ctx.beginPath();
         ctx.moveTo(x, 23);
         ctx.lineTo(x, height);
         ctx.stroke();
         if (zoomX >= 68) {
           const midX = Math.round((b + 0.5) * zoomX) + 0.5;
-          ctx.strokeStyle = '#22222b';
+          ctx.strokeStyle = '#28303b';
           ctx.beginPath();
           ctx.moveTo(midX, 28);
           ctx.lineTo(midX, height);
@@ -63,7 +63,7 @@ export const Ruler: React.FC<RulerProps> = ({ totalBeats, zoomX }) => {
     }
 
     // Bottom hairline
-    ctx.strokeStyle = '#2c2c38';
+    ctx.strokeStyle = '#12151a';
     ctx.beginPath();
     ctx.moveTo(0, height - 0.5);
     ctx.lineTo(width, height - 0.5);
@@ -116,7 +116,7 @@ export const Ruler: React.FC<RulerProps> = ({ totalBeats, zoomX }) => {
 
   return (
     <div
-      className="relative shrink-0 cursor-pointer select-none border-b border-[#272730]"
+      className="relative shrink-0 cursor-pointer select-none border-b border-[#12151a]"
       style={{ width, height }}
       onMouseDown={handleRulerMouseDown}
     >
@@ -129,8 +129,8 @@ export const Ruler: React.FC<RulerProps> = ({ totalBeats, zoomX }) => {
         style={{ left: loopLeft, width: loopWidth }}
         className={`absolute top-[1px] h-[11px] rounded-full flex items-center justify-between cursor-grab active:cursor-grabbing transition-all ${
           project.loopEnabled
-            ? 'bg-gradient-to-r from-[#dc2614] via-[#f12c18] to-[#dc2614] border border-[#ff796b]/60 shadow-[0_1px_6px_rgba(241,44,24,0.45)]'
-            : 'bg-[#2c2c38]/80 border border-[#424252] hover:bg-[#363644]'
+            ? 'bg-gradient-to-r from-[#d95b0c] via-[#ff7a1a] to-[#d95b0c] border border-[#ffb370]/60 shadow-[0_1px_6px_rgba(255,122,26,0.48)]'
+            : 'bg-[#353d4b]/85 border border-[#4c5669] hover:bg-[#414b5c]'
         }`}
         title="Región de Loop (arrastrá el cuerpo o los extremos)"
       >

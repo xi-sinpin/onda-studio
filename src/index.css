@@ -1,30 +1,34 @@
 @import "tailwindcss";
 
 @theme {
-  --color-bl-bg: #101013;
-  --color-bl-panel: #17171b;
-  --color-bl-surface: #1f1f25;
-  --color-bl-elevated: #25252d;
-  --color-bl-border: #2a2a32;
-  --color-bl-border-light: #383844;
-  --color-bl-accent: #f12c18;
-  --color-bl-accent-hover: #ff422e;
-  --color-bl-text: #f5f5f7;
-  --color-bl-muted: #9898a6;
-  --color-bl-dim: #646472;
+  --color-bl-bg: #181c22;
+  --color-bl-panel: #232830;
+  --color-bl-surface: #282e37;
+  --color-bl-elevated: #2f3641;
+  --color-bl-border: #12151a;
+  --color-bl-border-light: #353c48;
+  --color-bl-accent: #ff7a1a;
+  --color-bl-accent-hover: #ff9138;
+  --color-bl-lime: #7ce838;
+  --color-bl-mint: #65cea0;
+  --color-bl-text: #eef1f5;
+  --color-bl-muted: #98a2b0;
+  --color-bl-dim: #66707e;
   --font-sans: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 :root {
   color-scheme: dark;
-  --bl-bg: #101013;
-  --bl-panel: #17171b;
-  --bl-surface: #1f1f25;
-  --bl-border: #2a2a32;
-  --bl-accent: #f12c18;
-  --bl-text: #f5f5f7;
-  --bl-muted: #9898a6;
+  --bl-bg: #181c22;
+  --bl-panel: #232830;
+  --bl-surface: #282e37;
+  --bl-border: #12151a;
+  --bl-accent: #ff7a1a;
+  --bl-lime: #7ce838;
+  --bl-mint: #65cea0;
+  --bl-text: #eef1f5;
+  --bl-muted: #98a2b0;
 }
 
 * {
@@ -50,35 +54,36 @@ select {
   user-select: text;
 }
 
-/* Tactile pro-audio studio surfaces */
+/* Vector dark gunmetal / olive-slate DAW surfaces */
 .daw-surface {
-  background: linear-gradient(180deg, #1d1d23 0%, #16161b 100%);
+  background: linear-gradient(180deg, #2d333d 0%, #232830 58%, #1e232a 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 2px 10px rgba(0, 0, 0, 0.35);
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 2px 10px rgba(0, 0, 0, 0.42);
 }
 
 .daw-lcd {
-  background: linear-gradient(180deg, #0d0d10 0%, #121216 100%);
-  border: 1px solid #282832;
+  background: linear-gradient(180deg, #101318 0%, #151920 100%);
+  border: 1px solid #0e1116;
   box-shadow:
-    inset 0 2px 6px rgba(0, 0, 0, 0.65),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.025),
-    0 1px 0 rgba(255, 255, 255, 0.04);
+    inset 0 2px 5px rgba(0, 0, 0, 0.72),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .daw-btn {
-  background: linear-gradient(180deg, #26262e 0%, #1d1d24 100%);
-  border: 1px solid #32323c;
+  background: linear-gradient(180deg, #353c48 0%, #292f39 100%);
+  border: 1px solid #151920;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 1px 2px rgba(0, 0, 0, 0.35);
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.08s ease;
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 1px 2px rgba(0, 0, 0, 0.38);
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.07s ease;
 }
 
 .daw-btn:hover {
-  background: linear-gradient(180deg, #30303a 0%, #24242c 100%);
-  border-color: #424250;
+  background: linear-gradient(180deg, #404856 0%, #313844 100%);
+  border-color: #1f252e;
 }
 
 .daw-btn:active {
@@ -86,37 +91,85 @@ select {
 }
 
 .daw-btn-primary {
-  background: linear-gradient(180deg, #f83f2b 0%, #dc2310 100%);
-  border: 1px solid #ff6b5b44;
+  background: linear-gradient(180deg, #ff8f32 0%, #e6610c 100%);
+  border: 1px solid #592506;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.25),
-    0 2px 8px rgba(241, 44, 24, 0.35);
-  transition: filter 0.14s ease, transform 0.08s ease, box-shadow 0.14s ease;
+    inset 0 1px 0 rgba(255, 240, 220, 0.35),
+    0 2px 8px rgba(255, 122, 26, 0.36);
+  transition: filter 0.12s ease, transform 0.07s ease, box-shadow 0.12s ease;
 }
 
 .daw-btn-primary:hover {
-  filter: brightness(1.08);
+  filter: brightness(1.07);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 3px 12px rgba(241, 44, 24, 0.45);
+    inset 0 1px 0 rgba(255, 245, 230, 0.42),
+    0 3px 12px rgba(255, 122, 26, 0.48);
 }
 
 .daw-btn-primary:active {
   transform: translateY(0.5px);
 }
 
+/* Signature LED indicators */
+.fl-led-green {
+  background: radial-gradient(circle at 35% 35%, #c5ff8a 0%, #7ce838 55%, #3f9910 100%);
+  box-shadow: 0 0 7px rgba(124, 232, 56, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.5);
+}
+
+.fl-led-orange {
+  background: radial-gradient(circle at 35% 35%, #ffd299 0%, #ff7a1a 55%, #b84400 100%);
+  box-shadow: 0 0 7px rgba(255, 122, 26, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+}
+
+/* 2-tone 4-step Channel Rack beveled buttons */
+.fl-step-a {
+  background: linear-gradient(180deg, #525b68 0%, #3d444f 62%, #343a44 100%);
+  border: 1px solid #16191f;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.fl-step-a:hover {
+  background: linear-gradient(180deg, #5f6978 0%, #48505d 62%, #3d4450 100%);
+}
+
+.fl-step-b {
+  background: linear-gradient(180deg, #6b5055 0%, #523d41 62%, #463337 100%);
+  border: 1px solid #1a1316;
+  box-shadow: inset 0 1px 0 rgba(255, 220, 220, 0.16), inset 0 -1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.fl-step-b:hover {
+  background: linear-gradient(180deg, #7a5c62 0%, #60474c 62%, #523c40 100%);
+}
+
+.fl-step-on-a {
+  background: linear-gradient(180deg, #fff1d6 0%, #ffc480 42%, #ff8226 100%);
+  border: 1px solid #592604;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.85),
+    0 0 10px rgba(255, 138, 42, 0.55);
+}
+
+.fl-step-on-b {
+  background: linear-gradient(180deg, #ffe2d4 0%, #ffad88 42%, #ff5c26 100%);
+  border: 1px solid #541a08;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.78),
+    0 0 10px rgba(255, 92, 38, 0.55);
+}
+
 @keyframes daw-lcd-flash {
   0% {
-    background-color: rgba(241, 44, 24, 0.32);
-    box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.7);
+    background-color: rgba(255, 122, 26, 0.35);
+    box-shadow: inset 0 0 0 1px rgba(255, 168, 76, 0.8);
   }
   45% {
-    background-color: rgba(245, 158, 11, 0.18);
-    box-shadow: inset 0 0 0 1px rgba(241, 44, 24, 0.5);
+    background-color: rgba(124, 232, 56, 0.18);
+    box-shadow: inset 0 0 0 1px rgba(255, 122, 26, 0.5);
   }
   100% {
     background-color: transparent;
-    box-shadow: inset 0 0 0 1px rgba(241, 44, 24, 0);
+    box-shadow: inset 0 0 0 1px rgba(255, 122, 26, 0);
   }
 }
 
@@ -128,7 +181,7 @@ select {
 @keyframes toast-in {
   0% {
     opacity: 0;
-    transform: translateY(8px) scale(0.98);
+    transform: translateY(6px) scale(0.98);
   }
   100% {
     opacity: 1;
@@ -137,31 +190,31 @@ select {
 }
 
 .animate-toast-in {
-  animation: toast-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: toast-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Dark DAW scrollbars */
+/* Dark gunmetal scrollbars */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #121216;
+  background: #171b21;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #2f2f39;
+  background: #38404d;
   border-radius: 999px;
-  border: 2px solid #121216;
+  border: 2px solid #171b21;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #464655;
+  background: #4e596b;
 }
 
 ::-webkit-scrollbar-corner {
-  background: #121216;
+  background: #171b21;
 }
 
 /* Studio range faders */
@@ -179,8 +232,8 @@ input[type="range"].bl-slider:focus {
 input[type="range"].bl-slider::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 999px;
-  background: linear-gradient(180deg, #1b1b22 0%, #2d2d37 100%);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7);
+  background: linear-gradient(180deg, #101318 0%, #262c36 100%);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.85), 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 input[type="range"].bl-slider::-webkit-slider-thumb {
@@ -190,12 +243,12 @@ input[type="range"].bl-slider::-webkit-slider-thumb {
   height: 12px;
   margin-top: -4px;
   border-radius: 999px;
-  background: linear-gradient(180deg, #ffffff 0%, #d4d4de 100%);
-  border: 1.5px solid #101013;
+  background: linear-gradient(180deg, #f3f5f8 0%, #b8c0cc 100%);
+  border: 1.5px solid #12151a;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.9),
     0 1px 4px rgba(0, 0, 0, 0.85);
-  transition: transform 0.1s ease, filter 0.1s ease;
+  transition: transform 0.08s ease, filter 0.08s ease;
 }
 
 input[type="range"].bl-slider:hover::-webkit-slider-thumb {
@@ -204,23 +257,23 @@ input[type="range"].bl-slider:hover::-webkit-slider-thumb {
 }
 
 input[type="range"].bl-slider.bl-slider-accent::-webkit-slider-thumb {
-  background: linear-gradient(180deg, #ff4b36 0%, #d82311 100%);
-  border-color: #101013;
+  background: linear-gradient(180deg, #ffa04c 0%, #e6610c 100%);
+  border-color: #12151a;
 }
 
 input[type="range"].bl-slider::-moz-range-track {
   height: 4px;
   border-radius: 999px;
-  background: #282832;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7);
+  background: #1a1f26;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8);
 }
 
 input[type="range"].bl-slider::-moz-range-thumb {
   width: 12px;
   height: 12px;
   border-radius: 999px;
-  background: linear-gradient(180deg, #ffffff 0%, #d4d4de 100%);
-  border: 1.5px solid #101013;
+  background: linear-gradient(180deg, #f3f5f8 0%, #b8c0cc 100%);
+  border: 1.5px solid #12151a;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
 }
 
@@ -237,8 +290,8 @@ input[type="range"].bl-vslider {
 input[type="range"].bl-vslider::-webkit-slider-runnable-track {
   width: 4px;
   border-radius: 999px;
-  background: #282832;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7);
+  background: #151920;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8);
 }
 
 input[type="range"].bl-vslider::-webkit-slider-thumb {
@@ -248,17 +301,17 @@ input[type="range"].bl-vslider::-webkit-slider-thumb {
   height: 8px;
   margin-left: -5px;
   border-radius: 2px;
-  background: linear-gradient(180deg, #ffffff 0%, #d0d0da 100%);
-  border: 1px solid #101013;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+  background: linear-gradient(180deg, #eef2f6 0%, #bac2cf 100%);
+  border: 1px solid #12151a;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.78);
 }
 
 @keyframes rec-pulse {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(241, 44, 24, 0.7);
+    box-shadow: 0 0 0 0 rgba(255, 59, 48, 0.75);
   }
   50% {
-    box-shadow: 0 0 0 6px rgba(241, 44, 24, 0);
+    box-shadow: 0 0 0 6px rgba(255, 59, 48, 0);
   }
 }
 
