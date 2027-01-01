@@ -11,8 +11,10 @@ import { AddFxModal } from './components/modals/AddFxModal';
 import { LatencyFixModal } from './components/modals/LatencyFixModal';
 import { ShortcutsModal } from './components/modals/ShortcutsModal';
 import { InstallAppModal } from './components/modals/InstallAppModal';
+import { MobileNavBar } from './components/mobile/MobileNavBar';
 import { KEYBOARD_KEY_TO_SEMITONE } from './components/dock/VirtualInstrumentView';
 import { useStudioStore } from './store/useStudioStore';
+import { useIsMobile } from './hooks/useIsMobile';
 import { audioEngine } from './audio/AudioEngine';
 import { saveProject } from './storage/projectDb';
 import { getBeatsPerBar, snapBeat } from './utils/music';
@@ -34,6 +36,8 @@ function App() {
   const removeToast = useStudioStore((s) => s.removeToast);
   const browserOpen = useStudioStore((s) => s.browserOpen);
   const dockMaximized = useStudioStore((s) => s.dockMaximized);
+  const mobilePane = useStudioStore((s) => s.mobilePane);
+  const isMobile = useIsMobile();
 
   const anyModalOpen = useStudioStore(
     (s) =>
@@ -387,17 +391,37 @@ function App() {
   }, []);
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#181c22] text-[#eef1f5] overflow-hidden">
+    <div className="h-[100dvh] w-full flex flex-col bg-[#181c22] text-[#eef1f5] overflow-hidden">
       <TopBar />
 
-      {!dockMaximized && (
-        <div className="flex-1 flex min-h-0 overflow-hidden">
-          {browserOpen && <SideBrowser />}
-          <ArrangementView />
-        </div>
+      {isMobile ? (
+        <>
+          <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+            <div
+              className={
+                mobilePane === 'playlist'
+                  ? 'flex-1 flex flex-col min-h-0 overflow-hidden'
+                  : 'hidden'
+              }
+            >
+              <ArrangementView />
+            </div>
+            {mobilePane === 'browser' && <SideBrowser fullWidth />}
+            {mobilePane === 'dock' && <BottomDock mobileFullHeight />}
+          </div>
+          <MobileNavBar />
+        </>
+      ) : (
+        <>
+          {!dockMaximized && (
+            <div className="flex-1 flex min-h-0 overflow-hidden">
+              {browserOpen && <SideBrowser />}
+              <ArrangementView />
+            </div>
+          )}
+          <BottomDock />
+        </>
       )}
-
-      <BottomDock />
 
       {/* Modals */}
       <AddTrackModal />
@@ -426,15 +450,21 @@ function App() {
 
       {/* Toast Notifications (automatically move to bottom-right when a modal is open so they never cover close buttons) */}
       <div
-        className={`fixed right-4 flex flex-col items-end gap-2 pointer-events-none ${
-          anyModalOpen ? 'bottom-4 z-[90]' : 'top-[102px] z-[70]'
+        className={`fixed flex flex-col gap-2 pointer-events-none ${
+          isMobile
+            ? anyModalOpen
+              ? 'left-3 right-3 bottom-4 items-center z-[90]'
+              : 'left-3 right-3 bottom-[70px] items-center z-[80]'
+            : anyModalOpen
+              ? 'right-4 bottom-4 items-end z-[90]'
+              : 'right-4 top-[102px] items-end z-[70]'
         }`}
       >
         {toasts.map((t) => (
           <button
             key={t.id}
             onClick={() => removeToast(t.id)}
-            className={`pointer-events-auto animate-toast-in flex items-center gap-2 text-left px-3 py-1.5 rounded-lg border shadow-[0_10px_28px_rgba(0,0,0,0.55)] text-[11.5px] font-semibold backdrop-blur-md transition-all ${
+            className={`pointer-events-auto animate-toast-in flex items-center gap-2 text-left px-3 py-1.5 rounded-lg border shadow-[0_10px_28px_rgba(0,0,0,0.55)] text-[11.5px] font-semibold backdrop-blur-md transition-all max-w-full ${
               t.kind === 'success'
                 ? 'bg-[#132418]/95 border-[#7ce838]/55 text-[#a9f578]'
                 : t.kind === 'error'
@@ -455,7 +485,7 @@ function App() {
                       : 'bg-[#8e99a8]'
               }`}
             />
-            <span>{t.message}</span>
+            <span className="truncate">{t.message}</span>
           </button>
         ))}
       </div>

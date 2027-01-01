@@ -203,9 +203,9 @@ export const AutoPitchView: React.FC = () => {
   };
 
   return (
-    <div className="h-full bg-[#121216] flex items-center justify-between gap-4 px-5 py-2.5 overflow-x-auto">
+    <div className="h-full bg-[#121216] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 lg:gap-4 px-3 lg:px-5 py-2.5 overflow-y-auto lg:overflow-y-hidden lg:overflow-x-auto">
       {/* LEFT: Power + Key/Scale + Sync */}
-      <div className="flex flex-col gap-2.5 min-w-[210px]">
+      <div className="flex flex-col gap-2.5 w-full lg:w-auto lg:min-w-[210px] shrink-0">
         <div className="flex items-center gap-2.5">
           <button
             onClick={() => updateAutoPitch(track.id, { enabled: !ap.enabled })}
@@ -288,9 +288,9 @@ export const AutoPitchView: React.FC = () => {
       </div>
 
       {/* CENTER: Intensity Wheel + 4 Precision Knobs */}
-      <div className="flex items-center gap-4 shrink-0 bg-[#1A1A22] border border-[#2C2C38] rounded-xl px-4 py-2">
+      <div className="w-full lg:w-auto flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 shrink-0 bg-[#1A1A22] border border-[#2C2C38] rounded-xl px-3 sm:px-4 py-2.5 sm:py-2">
         <div
-          className="relative cursor-ns-resize select-none shrink-0"
+          className="relative cursor-ns-resize touch-none select-none shrink-0"
           style={{ width: size, height: size }}
           onPointerDown={handleDialPointerDown}
           onDoubleClick={() => updateAutoPitch(track.id, { amount: 65 })}
@@ -383,8 +383,8 @@ export const AutoPitchView: React.FC = () => {
       </div>
 
       {/* RIGHT: 6 Modes + Live Scrolling Pitch Graph */}
-      <div className="flex flex-col gap-2 min-w-[330px] flex-1 max-w-[440px]">
-        <div className="grid grid-cols-3 gap-1.5">
+      <div className="flex flex-col gap-2 w-full lg:min-w-[330px] lg:flex-1 lg:max-w-[440px] shrink-0 lg:shrink">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
           {MODES.map((m) => {
             const active = ap.mode === m.id;
             return (

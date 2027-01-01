@@ -155,44 +155,44 @@ export const LatencyFixModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-3"
+      className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-2.5 sm:p-4"
       onClick={handleClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-[#1A1A1E] border border-[#32323C] rounded-2xl shadow-2xl"
+        className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto bg-[#1A1A1E] border border-[#32323C] rounded-2xl shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-[#2A2A30] flex items-center justify-between sticky top-0 bg-[#1A1A1E] z-10">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-[#06B6D4]/20 text-[#22D3EE] flex items-center justify-center border border-[#06B6D4]/30">
+        <div className="px-4 sm:px-5 py-3 sm:py-3.5 border-b border-[#2A2A30] flex items-center justify-between gap-2 sticky top-0 bg-[#1A1A1E] z-10">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-[#06B6D4]/20 text-[#22D3EE] flex items-center justify-center border border-[#06B6D4]/30 shrink-0">
               <Timer size={18} />
             </div>
-            <div>
-              <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                Calibración y Fix de Latencia
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-white flex flex-wrap items-center gap-1.5">
+                <span>Calibración de Latencia</span>
                 <span className="px-1.5 py-0.5 rounded bg-[#121214] border border-[#2E2E38] font-mono text-[10px] text-[#22D3EE]">
                   {recordingLatencyMs > 0 ? `+${recordingLatencyMs}` : recordingLatencyMs} ms
                 </span>
               </h2>
-              <p className="text-[11px] text-[#9A9AA6]">
+              <p className="text-[10.5px] sm:text-[11px] text-[#9A9AA6] leading-snug">
                 Alineá automáticamente tus tomas vocales al ritmo y eliminá el eco en auriculares
               </p>
             </div>
           </div>
           <button
             onClick={handleClose}
-            className="p-1.5 rounded-lg text-[#9A9AA6] hover:text-white hover:bg-[#2A2A32]"
+            className="p-1.5 rounded-lg text-[#9A9AA6] hover:text-white hover:bg-[#2A2A32] shrink-0"
           >
             <X size={17} />
           </button>
         </div>
 
-        <div className="p-4 space-y-3">
+        <div className="p-3.5 sm:p-4 space-y-3">
           {/* BLOCK 1: Automatic Acoustic Loopback Test */}
           <div className="bg-[#141418] border border-[#2A2A30] rounded-xl p-3 space-y-2.5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
+            <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-3">
+              <div className="min-w-0">
                 <h3 className="text-xs font-bold text-white flex items-center gap-1.5">
                   <Mic size={13} className="text-[#F12C18]" />
                   1. Prueba Automática Acústica (5 clics)
@@ -205,7 +205,7 @@ export const LatencyFixModal: React.FC = () => {
               </div>
               <button
                 onClick={handleStartTest}
-                className={`shrink-0 px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+                className={`shrink-0 w-full sm:w-auto justify-center px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
                   calibrating
                     ? 'bg-[#2E2E38] hover:bg-[#3A3A46] text-[#FFA096] border border-[#F12C18]/50'
                     : 'bg-[#F12C18] hover:bg-[#FF3E29] text-white shadow-sm'

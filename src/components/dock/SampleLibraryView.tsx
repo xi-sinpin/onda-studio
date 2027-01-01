@@ -236,8 +236,8 @@ export const SampleLibraryView: React.FC = () => {
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="relative">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="relative flex-1 sm:flex-initial">
             <Search
               size={12}
               className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#7A7A88]"
@@ -246,7 +246,7 @@ export const SampleLibraryView: React.FC = () => {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar kick, 808, amen, vinilo..."
-              className="pl-7 pr-2.5 py-1 rounded-md bg-[#1A1A22] border border-[#2D2D38] focus:border-[#06B6D4] text-[11px] text-white placeholder-[#6A6A76] outline-none w-[220px]"
+              className="pl-7 pr-2.5 py-1.5 sm:py-1 rounded-md bg-[#1A1A22] border border-[#2D2D38] focus:border-[#06B6D4] text-[11px] text-white placeholder-[#6A6A76] outline-none w-full sm:w-[220px]"
             />
           </div>
         </div>

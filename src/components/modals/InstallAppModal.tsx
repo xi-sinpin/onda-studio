@@ -46,15 +46,15 @@ export const InstallAppModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-2.5 sm:p-4"
       onClick={() => setModal('install', false)}
     >
       <div
-        className="w-full max-w-3xl max-h-[88vh] overflow-y-auto bg-[#20252d] border border-[#3a4352] rounded-2xl shadow-2xl"
+        className="w-full max-w-3xl max-h-[90dvh] flex flex-col overflow-hidden bg-[#20252d] border border-[#3a4352] rounded-2xl shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 bg-gradient-to-b from-[#2f3641] to-[#232831] border-b border-[#12151a] flex items-center justify-between">
+        <div className="px-4 sm:px-6 py-3 sm:py-4 bg-gradient-to-b from-[#2f3641] to-[#232831] border-b border-[#12151a] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-b from-[#ff9638] to-[#dc5606] border border-[#592302] flex items-center justify-center shadow-[0_2px_10px_rgba(255,122,26,0.4)]">
               <Download size={20} className="text-[#160a02]" />
@@ -82,7 +82,7 @@ export const InstallAppModal: React.FC = () => {
         </div>
 
         {/* Cards */}
-        <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <div className="p-4 sm:p-5 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {/* Primary: Windows 10/11 Setup .exe */}
           <div className="md:col-span-2 bg-gradient-to-br from-[#2a313c] to-[#1a1f26] border border-[#ff7a1a]/60 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-[0_0_24px_rgba(255,122,26,0.12)]">
             <div className="flex items-start gap-3">

@@ -160,9 +160,9 @@ export const TunerView: React.FC = () => {
   const meterPct = Math.max(0, Math.min(100, 50 + cents));
 
   return (
-    <div className="h-full bg-[#141418] px-6 py-3 flex items-center justify-between gap-6 overflow-x-auto">
+    <div className="h-full bg-[#141418] px-4 lg:px-6 py-3 flex flex-col lg:flex-row items-stretch lg:items-center lg:justify-between gap-4 lg:gap-6 overflow-y-auto lg:overflow-y-hidden lg:overflow-x-auto">
       {/* LEFT: Mic toggle & Calibration */}
-      <div className="flex flex-col gap-3 min-w-[200px]">
+      <div className="flex flex-col gap-3 w-full lg:w-auto lg:min-w-[200px] shrink-0">
         <button
           onClick={toggleTuner}
           className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all border ${
@@ -193,7 +193,7 @@ export const TunerView: React.FC = () => {
       </div>
 
       {/* CENTER: Big Chromatic Display */}
-      <div className="flex-1 max-w-[460px] flex flex-col items-center gap-2">
+      <div className="w-full lg:flex-1 lg:max-w-[460px] flex flex-col items-center gap-2 shrink-0 lg:shrink">
         <div
           className={`text-5xl font-mono font-extrabold tracking-tight transition-colors ${
             hz === 0 ? 'text-[#4A4A56]' : inTune ? 'text-[#10B981]' : 'text-white'
@@ -201,7 +201,7 @@ export const TunerView: React.FC = () => {
         >
           {hz > 0 ? midiToNoteName(midi) : '—'}
         </div>
-        <div className="text-xs font-mono text-[#9A9AA6]">
+        <div className="text-xs font-mono text-[#9A9AA6] text-center">
           {hz > 0
             ? `${hz.toFixed(1)} Hz · ${cents >= 0 ? '+' : ''}${cents} cents ${inTune ? '· ¡AFINADO!' : cents < 0 ? '· Bajo (subí)' : '· Alto (bajá)'}`
             : active
@@ -231,7 +231,7 @@ export const TunerView: React.FC = () => {
       </div>
 
       {/* RIGHT: Audible Reference Tones */}
-      <div className="min-w-[230px] bg-[#1B1B22] border border-[#2C2C35] rounded-xl p-3 space-y-2">
+      <div className="w-full lg:w-auto lg:min-w-[230px] bg-[#1B1B22] border border-[#2C2C35] rounded-xl p-3 space-y-2 shrink-0">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#C4C4CE]">
           <Volume2 size={12} className="text-[#F12C18]" /> Tonos de referencia
         </div>
@@ -240,7 +240,7 @@ export const TunerView: React.FC = () => {
             <button
               key={s.label}
               onClick={() => playRefTone(s.midi)}
-              className={`py-1.5 rounded-md text-xs font-mono font-bold border transition-colors ${
+              className={`py-2 lg:py-1.5 rounded-md text-xs font-mono font-bold border transition-colors ${
                 playingRef === s.midi
                   ? 'bg-[#F12C18] border-[#FF5E4E] text-white'
                   : 'bg-[#24242E] border-[#32323D] text-[#E0E0E8] hover:bg-[#30303E]'

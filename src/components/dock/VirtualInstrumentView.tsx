@@ -73,8 +73,8 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
   return (
     <div className="h-full bg-[#121216] flex flex-col">
       {/* Top: 12 Presets + Yamaha C5 status badge + Synth Controls */}
-      <div className="px-3 py-1.5 bg-gradient-to-b from-[#1d1d26] to-[#16161d] border-b border-[#2A2A34] flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex flex-wrap items-center gap-1 flex-1 min-w-[280px]">
+      <div className="px-2.5 md:px-3 py-1.5 bg-gradient-to-b from-[#1d1d26] to-[#16161d] border-b border-[#2A2A34] flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2 shrink-0">
+        <div className="flex flex-nowrap md:flex-wrap items-center gap-1 w-full md:w-auto md:flex-1 md:min-w-[280px] overflow-x-auto no-scrollbar pb-0.5 md:pb-0">
           {INSTRUMENT_PRESETS.map((p) => {
             const active = track.instrumentPreset === p.id;
             return (
@@ -86,7 +86,7 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
                   backgroundColor: active ? `${p.color}28` : '#1E1E26',
                   boxShadow: active ? `0 0 10px ${p.color}26` : undefined,
                 }}
-                className="px-2 py-0.5 rounded-md border text-[10.5px] font-semibold text-white transition-all hover:bg-[#2A2A36]"
+                className="px-2 py-1 md:py-0.5 rounded-md border text-[10.5px] font-semibold text-white whitespace-nowrap shrink-0 transition-all hover:bg-[#2A2A36]"
               >
                 {p.name}
               </button>
@@ -96,7 +96,7 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
           {track.instrumentPreset === 'grand-piano' && (
             <span
               title="Samples reales: Salamander Grand Piano (Yamaha C5) por Alexander Holm — licencia CC-BY 3.0. Con síntesis física de respaldo sin conexión."
-              className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold border ${
+              className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold border whitespace-nowrap shrink-0 ${
                 pianoStatus === 'ready'
                   ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
                   : pianoStatus === 'loading'
@@ -119,7 +119,7 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
           )}
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 md:gap-3 overflow-x-auto no-scrollbar shrink-0">
           <Knob
             label="Ataque"
             value={track.synthParams.attack}
@@ -206,8 +206,8 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
       </div>
 
       {/* Playable 2-octave sculpted 3D keyboard */}
-      <div className="flex-1 p-2.5 flex items-center justify-center overflow-x-auto bg-[radial-gradient(ellipse_at_top,_rgba(59,130,246,0.08),_transparent_70%)]">
-        <div className="relative flex h-full max-h-[155px] min-h-[105px] w-full max-w-[960px] select-none rounded-xl overflow-hidden border border-[#343444] shadow-[0_14px_34px_rgba(0,0,0,0.65)] bg-[#0b0b0e] p-[2px]">
+      <div className="flex-1 p-2.5 flex items-center justify-start md:justify-center overflow-x-auto bg-[radial-gradient(ellipse_at_top,_rgba(59,130,246,0.08),_transparent_70%)]">
+        <div className="relative flex h-full max-h-[180px] md:max-h-[155px] min-h-[130px] md:min-h-[105px] w-full min-w-[560px] max-w-[960px] select-none rounded-xl overflow-hidden border border-[#343444] shadow-[0_14px_34px_rgba(0,0,0,0.65)] bg-[#0b0b0e] p-[2px]">
           {whiteKeys.map((midi, idx) => {
             const offset = midi - startMidi;
             const pc = midi % 12;
@@ -220,9 +220,13 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
             return (
               <div key={midi} className="relative flex-1 h-full">
                 <button
-                  onMouseDown={() => press(midi)}
-                  onMouseUp={() => release(midi)}
-                  onMouseLeave={() => activeNotes.has(midi) && release(midi)}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    press(midi);
+                  }}
+                  onPointerUp={() => release(midi)}
+                  onPointerCancel={() => release(midi)}
+                  onPointerLeave={() => activeNotes.has(midi) && release(midi)}
                   style={{
                     background: isPressed
                       ? 'linear-gradient(180deg, #ff6454 0%, #F12C18 100%)'
@@ -231,7 +235,7 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
                       ? 'inset 0 3px 6px rgba(0,0,0,0.35)'
                       : 'inset 0 -4px 6px rgba(0,0,0,0.12), inset 1px 0 0 rgba(255,255,255,0.8)',
                   }}
-                  className={`w-full h-full border-r border-[#8d92a3]/50 rounded-b-[5px] flex flex-col justify-end items-center pb-2 transition-transform ${
+                  className={`touch-none w-full h-full border-r border-[#8d92a3]/50 rounded-b-[5px] flex flex-col justify-end items-center pb-2 transition-transform ${
                     isPressed ? 'text-white translate-y-[1px]' : 'text-[#20222a] hover:brightness-105'
                   }`}
                 >
@@ -244,15 +248,17 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
                 </button>
                 {hasBlack && blackMidi !== null && (
                   <button
-                    onMouseDown={(e) => {
+                    onPointerDown={(e) => {
+                      e.preventDefault();
                       e.stopPropagation();
                       press(blackMidi);
                     }}
-                    onMouseUp={(e) => {
+                    onPointerUp={(e) => {
                       e.stopPropagation();
                       release(blackMidi);
                     }}
-                    onMouseLeave={() => activeNotes.has(blackMidi) && release(blackMidi)}
+                    onPointerCancel={() => release(blackMidi)}
+                    onPointerLeave={() => activeNotes.has(blackMidi) && release(blackMidi)}
                     style={{
                       background: blackPressed
                         ? 'linear-gradient(180deg, #ff5b4a 0%, #d41c0b 100%)'
@@ -261,7 +267,7 @@ export const VirtualInstrumentView: React.FC<{ track: Track }> = ({ track }) => 
                         ? 'inset 0 2px 4px rgba(0,0,0,0.45)'
                         : '0 4px 8px rgba(0,0,0,0.65), inset 0 1px 1px rgba(255,255,255,0.18)',
                     }}
-                    className={`absolute top-0 -right-[32%] w-[64%] h-[60%] z-10 rounded-b-[6px] border border-black flex flex-col justify-end items-center pb-1.5 transition-transform ${
+                    className={`touch-none absolute top-0 -right-[32%] w-[64%] h-[60%] z-10 rounded-b-[6px] border border-black flex flex-col justify-end items-center pb-1.5 transition-transform ${
                       blackPressed ? 'text-white translate-y-[1px]' : 'text-[#9A9AA6]'
                     }`}
                   >

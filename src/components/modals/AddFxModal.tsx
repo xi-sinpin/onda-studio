@@ -45,21 +45,27 @@ export const AddFxModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-2.5 sm:p-4"
       onClick={() => setModal('addFx', false)}
     >
       <div
-        className="w-full max-w-4xl max-h-[82vh] bg-[#1A1A1E] border border-[#32323C] rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-4xl max-h-[90dvh] bg-[#1A1A1E] border border-[#32323C] rounded-2xl shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-[#2A2A30] flex items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-bold text-white">Añadir Efecto / Plugin DSP</h2>
-            <p className="text-[11px] text-[#9A9AA6]">
-              {FX_CATALOG.length} procesadores reales con Web Audio API y AudioWorklet de baja latencia
+        <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-[#2A2A30] flex flex-wrap items-center justify-between gap-2.5 sm:gap-4 shrink-0">
+          <div className="min-w-0 flex-1 sm:flex-initial">
+            <h2 className="text-sm sm:text-base font-bold text-white">Añadir Efecto / Plugin DSP</h2>
+            <p className="text-[10.5px] sm:text-[11px] text-[#9A9AA6]">
+              {FX_CATALOG.length} procesadores reales con Web Audio API y AudioWorklet
             </p>
           </div>
-          <div className="relative flex-1 max-w-xs">
+          <button
+            onClick={() => setModal('addFx', false)}
+            className="p-1.5 rounded-lg text-[#9A9AA6] hover:text-white hover:bg-[#2A2A32] sm:order-3"
+          >
+            <X size={18} />
+          </button>
+          <div className="relative w-full sm:w-auto sm:flex-1 sm:max-w-xs sm:order-2">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#7A7A86]" />
             <input
               autoFocus
@@ -69,16 +75,10 @@ export const AddFxModal: React.FC = () => {
               className="w-full bg-[#121214] border border-[#2F2F38] focus:border-[#F12C18] rounded-lg pl-8 pr-3 py-1.5 text-xs text-white outline-none"
             />
           </div>
-          <button
-            onClick={() => setModal('addFx', false)}
-            className="p-1.5 rounded-lg text-[#9A9AA6] hover:text-white hover:bg-[#2A2A32]"
-          >
-            <X size={18} />
-          </button>
         </div>
 
         {/* Category pills */}
-        <div className="px-6 py-2.5 border-b border-[#2A2A30] flex flex-wrap gap-1.5 bg-[#16161A]">
+        <div className="px-4 sm:px-6 py-2 border-b border-[#2A2A30] flex flex-nowrap sm:flex-wrap gap-1.5 bg-[#16161A] overflow-x-auto no-scrollbar shrink-0">
           {(['Todas', ...FX_CATEGORIES] as const).map((cat) => (
             <button
               key={cat}

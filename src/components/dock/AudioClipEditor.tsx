@@ -161,9 +161,9 @@ export const AudioClipEditor: React.FC<{ track: Track; clip: Clip }> = ({ track,
   const maxFade = Math.max(0.1, beatsToSeconds(clip.durationBeats, bpm) * 0.5);
 
   return (
-    <div className="h-full bg-[#121217] p-3.5 flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2 min-w-0">
+    <div className="h-full bg-[#121217] p-3 md:p-3.5 flex flex-col gap-3 overflow-y-auto">
+      <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: track.color }} />
           <span className="text-xs font-bold text-white truncate max-w-[180px]">{clip.name}</span>
           <span className="text-[10.5px] font-mono text-[#8c8c9c]">
@@ -185,7 +185,7 @@ export const AudioClipEditor: React.FC<{ track: Track; clip: Clip }> = ({ track,
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           <button
             onClick={handleDetect}
             disabled={detecting}
@@ -255,11 +255,11 @@ export const AudioClipEditor: React.FC<{ track: Track; clip: Clip }> = ({ track,
         </div>
       </div>
 
-      <div className="flex-1 flex items-center gap-4 min-h-0">
-        <div className="flex-1 h-full rounded-xl border border-[#282833] overflow-hidden bg-[#0f0f13] shadow-[inset_0_2px_8px_rgba(0,0,0,0.5)]">
+      <div className="flex-1 flex flex-col md:flex-row items-stretch md:items-center gap-3 md:gap-4 min-h-0">
+        <div className="flex-1 min-h-[120px] md:h-full rounded-xl border border-[#282833] overflow-hidden bg-[#0f0f13] shadow-[inset_0_2px_8px_rgba(0,0,0,0.5)]">
           <canvas ref={canvasRef} width={960} height={150} className="w-full h-full block" />
         </div>
-        <div className="flex items-center gap-4 shrink-0 bg-gradient-to-b from-[#1d1d24] to-[#16161c] border border-[#2d2d38] rounded-xl p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+        <div className="flex items-center justify-around md:justify-start gap-4 shrink-0 bg-gradient-to-b from-[#1d1d24] to-[#16161c] border border-[#2d2d38] rounded-xl p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
           <Knob
             label="Ganancia"
             value={clip.gainDb}

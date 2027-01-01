@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   ChevronDown,
   ChevronUp,
   Drum,
@@ -148,7 +149,23 @@ const EXTRA_TOOLS: ExtraToolItem[] = [
   },
 ];
 
-export const BottomDock: React.FC = () => {
+const MOBILE_TAB_META: Record<DockTab, { title: string; color: string }> = {
+  'channel-rack': { title: 'Channel Rack', color: '#ff9138' },
+  editor: { title: 'Piano Roll / Editor', color: '#65cea0' },
+  mixer: { title: 'Mezclador', color: '#7ce838' },
+  fx: { title: 'Slots FX', color: '#ffb020' },
+  'vocal-fresh': { title: 'Vocal Fresh V3', color: '#2dd4bf' },
+  autopitch: { title: 'PitchTune Pro', color: '#c084fc' },
+  instrument: { title: 'Sintetizador', color: '#60a5fa' },
+  sampler: { title: 'Sampler 16 Pads', color: '#fb923c' },
+  samples: { title: 'Librería CC0 (105)', color: '#38bdf8' },
+  lyrics: { title: 'Bloc de Letras', color: '#f472b6' },
+  tuner: { title: 'Afinador Cromático', color: '#a3e635' },
+};
+
+export const BottomDock: React.FC<{ mobileFullHeight?: boolean }> = ({
+  mobileFullHeight = false,
+}) => {
   const project = useStudioStore((s) => s.project);
   const selectedTrackId = useStudioStore((s) => s.selectedTrackId);
   const selectedClipId = useStudioStore((s) => s.selectedClipId);
@@ -160,6 +177,7 @@ export const BottomDock: React.FC = () => {
   const setDockHeight = useStudioStore((s) => s.setDockHeight);
   const setDockCollapsed = useStudioStore((s) => s.setDockCollapsed);
   const setDockMaximized = useStudioStore((s) => s.setDockMaximized);
+  const setMobilePane = useStudioStore((s) => s.setMobilePane);
   const ensureMidiClipForTrack = useStudioStore((s) => s.ensureMidiClipForTrack);
   const addTrack = useStudioStore((s) => s.addTrack);
   const setSelectedTrack = useStudioStore((s) => s.setSelectedTrack);
@@ -399,6 +417,101 @@ export const BottomDock: React.FC = () => {
       </button>
     );
   };
+
+  if (mobileFullHeight) {
+    const isVoiceFxGroup =
+      activeDockTab === 'vocal-fresh' ||
+      activeDockTab === 'autopitch' ||
+      activeDockTab === 'fx';
+    const meta = MOBILE_TAB_META[activeDockTab];
+    const displayTitle =
+      activeDockTab === 'editor' && selectedClip?.type === 'audio'
+        ? 'Editor Audio'
+        : meta.title;
+
+    return (
+      <section className="flex-1 min-h-0 bg-[#1b2027] flex flex-col overflow-hidden">
+        {/* Contextual Mobile Dock Header */}
+        <div className="h-[44px] px-2 bg-gradient-to-b from-[#2a313c] to-[#1d232c] border-b border-[#101318] flex items-center justify-between gap-1.5 shrink-0 select-none overflow-hidden">
+          {isVoiceFxGroup ? (
+            <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[#12161c] border border-[#0c0f14] shrink-0">
+              {(
+                [
+                  { id: 'vocal-fresh', label: 'Vocal Fresh', color: '#2dd4bf' },
+                  { id: 'autopitch', label: 'PitchTune', color: '#c084fc' },
+                  { id: 'fx', label: 'Slots FX', color: '#ffb020' },
+                ] as const
+              ).map((item) => {
+                const active = activeDockTab === item.id;
+                const fxCount =
+                  item.id === 'fx' && selectedTrack ? selectedTrack.fxChain.length : 0;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveDockTab(item.id)}
+                    className={`h-[30px] px-1.5 sm:px-2 rounded-md text-[10px] sm:text-[10.5px] font-bold flex items-center gap-1 whitespace-nowrap transition-colors ${
+                      active
+                        ? 'bg-[#2f3847] text-white border border-[#4c596e]'
+                        : 'text-[#8e99aa]'
+                    }`}
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={active ? { backgroundColor: item.color } : { backgroundColor: '#3a4352' }}
+                    />
+                    <span>{item.label}</span>
+                    {fxCount > 0 && (
+                      <span className="px-1 rounded-full bg-[#ffb020]/20 text-[#ffd27a] text-[8.5px] font-mono">
+                        {fxCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobilePane('playlist')}
+                className="h-[30px] px-2 rounded-lg bg-[#14181f] border border-[#2f3847] text-[#cfd7e3] text-[10.5px] font-bold flex items-center gap-1 shrink-0"
+              >
+                <ArrowLeft size={12} /> Pistas
+              </button>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: meta.color, boxShadow: `0 0 6px ${meta.color}` }}
+                />
+                <span className="text-[11.5px] font-extrabold text-white truncate">
+                  {displayTitle}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Quick Track Switcher */}
+          {project.tracks.length > 0 && (
+            <select
+              value={selectedTrack?.id ?? ''}
+              onChange={(e) => setSelectedTrack(e.target.value)}
+              aria-label="Cambiar pista activa"
+              className="h-[30px] min-w-[68px] flex-1 max-w-[116px] px-1.5 rounded-lg bg-[#12161c] border border-[#2f3847] text-[10px] font-semibold text-[#e6ecf5] outline-none truncate"
+            >
+              {project.tracks.map((t) => (
+                <option key={t.id} value={t.id} className="bg-[#1b2027]">
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-hidden">{renderContent()}</div>
+      </section>
+    );
+  }
 
   return (
     <section

@@ -73,28 +73,28 @@ export const ProjectManagerModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-2.5 sm:p-4"
       onClick={() => setModal('projects', false)}
     >
       <div
-        className="w-full max-w-xl bg-[#1A1A1E] border border-[#32323C] rounded-2xl shadow-2xl overflow-hidden"
+        className="w-full max-w-xl max-h-[90dvh] flex flex-col bg-[#1A1A1E] border border-[#32323C] rounded-2xl shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-[#2A2A30] flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <FolderOpen size={18} className="text-[#F12C18]" />
-            <h2 className="text-base font-bold text-white">Proyectos Locales (IndexedDB)</h2>
+        <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-[#2A2A30] flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <FolderOpen size={18} className="text-[#F12C18] shrink-0" />
+            <h2 className="text-sm sm:text-base font-bold text-white truncate">Proyectos Locales (IndexedDB)</h2>
           </div>
           <button
             onClick={() => setModal('projects', false)}
-            className="p-1.5 rounded-lg text-[#9A9AA6] hover:text-white hover:bg-[#2A2A32]"
+            className="p-1.5 rounded-lg text-[#9A9AA6] hover:text-white hover:bg-[#2A2A32] shrink-0"
           >
             <X size={18} />
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
-          <div className="flex gap-2">
+        <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+          <div className="flex flex-wrap gap-2">
             <button
               onClick={handleSaveCurrent}
               className="px-3.5 py-2 rounded-lg text-xs font-bold bg-[#F12C18] hover:bg-[#FF3E29] text-white"

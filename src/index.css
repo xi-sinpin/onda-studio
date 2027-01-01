@@ -40,9 +40,11 @@ body,
 #root {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   margin: 0;
   padding: 0;
   overflow: hidden;
+  overscroll-behavior: none;
   background-color: var(--bl-bg);
   color: var(--bl-text);
   font-family: var(--font-sans);
@@ -337,3 +339,43 @@ input[type="range"].bl-vslider::-webkit-slider-thumb {
 .animate-countin-pop {
   animation: countin-pop 0.45s ease-out;
 }
+
+/* Mobile helpers */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (pointer: coarse) {
+  input[type="range"].bl-slider::-webkit-slider-thumb {
+    width: 18px;
+    height: 18px;
+    margin-top: -7px;
+  }
+
+  input[type="range"].bl-slider::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+  }
+
+  input[type="range"].bl-vslider::-webkit-slider-thumb {
+    width: 20px;
+    height: 12px;
+    margin-left: -8px;
+  }
+
+  button,
+  a,
+  label {
+    touch-action: manipulation;
+  }
+}
+

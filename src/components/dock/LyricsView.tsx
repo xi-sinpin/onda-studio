@@ -30,23 +30,23 @@ export const LyricsView: React.FC = () => {
 
   return (
     <div className="h-full bg-[#141418] flex flex-col">
-      <div className="px-4 py-2 bg-[#1A1A1F] border-b border-[#2A2A30] flex items-center justify-between shrink-0">
+      <div className="px-3 md:px-4 py-2 bg-[#1A1A1F] border-b border-[#2A2A30] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2">
           <span className="text-xs font-bold text-white">Bloc de Letras Sincronizable</span>
           <span className="text-[10.5px] font-mono text-[#F12C18]">
             {formatTimecode(currentSec)}
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 md:gap-2">
           <button
             onClick={() => addLyricLine(currentSec, '')}
-            className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#F12C18] hover:bg-[#FF3E29] text-white text-[11px] font-bold"
+            className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#F12C18] hover:bg-[#FF3E29] text-white text-[10.5px] md:text-[11px] font-bold whitespace-nowrap"
           >
-            <Clock size={12} /> + Marcar Tiempo ({formatTimecode(currentSec)})
+            <Clock size={12} /> + Marcar ({formatTimecode(currentSec)})
           </button>
           <button
             onClick={() => addLyricLine(null, '')}
-            className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#24242D] hover:bg-[#32323E] text-white text-[11px] font-semibold"
+            className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#24242D] hover:bg-[#32323E] text-white text-[10.5px] md:text-[11px] font-semibold whitespace-nowrap"
           >
             <Plus size={12} /> Línea libre
           </button>

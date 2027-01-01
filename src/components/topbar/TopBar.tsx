@@ -2,23 +2,36 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Circle,
+  Copy,
   Download,
   Drum,
+  FolderOpen,
   FolderTree,
+  Keyboard,
   LayoutList,
+  Magnet,
+  Menu,
   MonitorDown,
   Music,
   Pause,
   Play,
+  Plus,
+  Redo2,
   Repeat,
+  Save,
   SkipBack,
   SlidersHorizontal,
   Sparkles,
   Square,
   Timer,
+  Trash2,
+  Undo2,
+  Upload,
   Volume2,
+  X,
 } from 'lucide-react';
 import { useStudioStore } from '../../store/useStudioStore';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import { audioEngine } from '../../audio/AudioEngine';
 import { saveProject } from '../../storage/projectDb';
 import {
@@ -203,8 +216,12 @@ export const TopBar: React.FC = () => {
     (s) => s.setMuteRecordedTrackWhileRecording
   );
   const setLowLatencyMonitor = useStudioStore((s) => s.setLowLatencyMonitor);
+  const setMobilePane = useStudioStore((s) => s.setMobilePane);
+  const isMobile = useIsMobile();
 
   const [openMenu, setOpenMenu] = useState<MenuKey | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [bpmPopoverOpen, setBpmPopoverOpen] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(project.name);
   const [bpmDraft, setBpmDraft] = useState(String(project.bpm));
@@ -219,6 +236,7 @@ export const TopBar: React.FC = () => {
   const menuBarRef = useRef<HTMLDivElement | null>(null);
   const metroRef = useRef<HTMLDivElement | null>(null);
   const masterRef = useRef<HTMLDivElement | null>(null);
+  const bpmPopoverRef = useRef<HTMLDivElement | null>(null);
 
   const activeDrumTrack =
     project.tracks.find((t) => t.id === selectedTrackId && t.type === 'drums') ||
@@ -264,7 +282,7 @@ export const TopBar: React.FC = () => {
       unsubEngine();
       unsubStore();
     };
-  }, []);
+  }, [isMobile]);
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -277,12 +295,17 @@ export const TopBar: React.FC = () => {
       if (masterRef.current && !masterRef.current.contains(e.target as Node)) {
         setShowMasterVol(false);
       }
+      if (bpmPopoverRef.current && !bpmPopoverRef.current.contains(e.target as Node)) {
+        setBpmPopoverOpen(false);
+      }
     };
     const keyHandler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setOpenMenu(null);
         setShowMetroMenu(false);
         setShowMasterVol(false);
+        setBpmPopoverOpen(false);
+        setDrawerOpen(false);
       }
     };
     window.addEventListener('mousedown', handler);
@@ -733,6 +756,604 @@ export const TopBar: React.FC = () => {
         );
     }
   };
+
+  if (isMobile) {
+    const scaleShort =
+      project.scale === 'minor' ? 'm' : project.scale === 'major' ? 'M' : 'Cr';
+
+    const closeDrawerAnd = (fn: () => void) => () => {
+      setDrawerOpen(false);
+      fn();
+    };
+
+    return (
+      <>
+        <header className="shrink-0 z-40 select-none bg-[#222730] border-b border-[#0f1217] shadow-[0_2px_10px_rgba(0,0,0,0.45)]">
+          {/* Mobile Row 1: Drawer + Logo/Name + BPM·Scale Pill + Add + Export */}
+          <div className="h-[44px] px-1.5 flex items-center justify-between gap-1 bg-[#181c23]">
+            <div className="flex items-center gap-1 min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                aria-label="Menú principal"
+                className="w-9 h-9 rounded-lg flex items-center justify-center text-[#dde4ef] hover:bg-[#2a313e] active:bg-[#353e4e] shrink-0"
+              >
+                <Menu size={19} />
+              </button>
+
+              <div
+                className="w-6 h-6 rounded-[6px] bg-gradient-to-b from-[#ff9638] to-[#dc5606] border border-[#592302] flex items-center justify-center shrink-0"
+                title="Onda Studio"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+                  <rect x="3" y="10" width="2.5" height="4" rx="1.2" fill="#140a02" />
+                  <rect x="7" y="6" width="2.5" height="12" rx="1.2" fill="#140a02" />
+                  <rect x="11" y="3.5" width="2.5" height="17" rx="1.2" fill="#140a02" />
+                  <rect x="15" y="7" width="2.5" height="10" rx="1.2" fill="#140a02" />
+                  <rect x="19" y="10" width="2.5" height="4" rx="1.2" fill="#140a02" />
+                </svg>
+              </div>
+
+              {editingName ? (
+                <input
+                  autoFocus
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  onBlur={handleCommitName}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleCommitName();
+                    if (e.key === 'Escape') {
+                      setNameDraft(project.name);
+                      setEditingName(false);
+                    }
+                  }}
+                  className="min-w-0 flex-1 bg-[#101318] border border-[#ff7a1a] rounded px-1.5 py-0.5 text-[11.5px] font-bold text-white outline-none"
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setEditingName(true)}
+                  className="min-w-0 flex-1 text-left text-[11.5px] font-bold text-[#eef2f8] truncate px-0.5"
+                >
+                  {project.name}
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              {/* Compact BPM · Scale trigger */}
+              <div ref={bpmPopoverRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setBpmPopoverOpen((v) => !v)}
+                  className={`h-8 px-2 rounded-lg bg-[#101318] border text-[10.5px] font-mono font-bold flex items-center gap-1 whitespace-nowrap ${
+                    flashKey ? 'daw-lcd-flash border-[#ff9138]' : 'border-[#2d3645] text-[#ffd0a6]'
+                  }`}
+                >
+                  <span className="tabular-nums">{project.bpm}</span>
+                  <span className="text-[#5d687b]">·</span>
+                  <span className="text-[#65cea0]">
+                    {project.key}
+                    {scaleShort}
+                  </span>
+                </button>
+
+                {bpmPopoverOpen && (
+                  <div className="fixed left-3 right-3 top-[48px] z-50 rounded-xl bg-[#1e242d] border border-[#3a4456] shadow-[0_16px_40px_rgba(0,0,0,0.82)] p-3 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#ffaa5c]">
+                        Tempo y Tonalidad
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setBpmPopoverOpen(false)}
+                        className="p-1 rounded-md text-[#9aa4b4] hover:text-white"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setBpm(project.bpm - 1)}
+                        className="daw-btn w-9 h-9 rounded-lg text-base font-bold text-white"
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        min={40}
+                        max={240}
+                        value={bpmDraft}
+                        onChange={(e) => setBpmDraft(e.target.value)}
+                        onBlur={handleCommitBpm}
+                        onKeyDown={(e) => e.key === 'Enter' && handleCommitBpm()}
+                        className="w-16 h-9 rounded-lg bg-[#101318] border border-[#323c4c] text-center font-mono font-bold text-sm text-white outline-none focus:border-[#ff7a1a]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setBpm(project.bpm + 1)}
+                        className="daw-btn w-9 h-9 rounded-lg text-base font-bold text-white"
+                      >
+                        +
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleTapTempo}
+                        className="daw-btn flex-1 h-9 rounded-lg text-[11px] font-bold text-[#ffd0a6]"
+                      >
+                        TAP BPM
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={project.key}
+                        onChange={(e) => setKeyScale(e.target.value as NoteName, project.scale)}
+                        className="h-9 px-2 rounded-lg bg-[#101318] border border-[#323c4c] text-xs font-bold text-white outline-none"
+                      >
+                        {NOTE_NAMES.map((n) => (
+                          <option key={n} value={n} className="bg-[#1b2027]">
+                            Nota: {n}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={project.scale}
+                        onChange={(e) => setKeyScale(project.key, e.target.value as ScaleType)}
+                        className="h-9 px-2 rounded-lg bg-[#101318] border border-[#323c4c] text-xs font-bold text-white outline-none"
+                      >
+                        {(Object.keys(SCALE_LABELS) as ScaleType[]).map((sc) => (
+                          <option key={sc} value={sc} className="bg-[#1b2027]">
+                            {SCALE_LABELS[sc]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setModal('addTrack', true)}
+                aria-label="Añadir pista"
+                className="daw-btn w-8 h-8 rounded-lg flex items-center justify-center text-white shrink-0"
+              >
+                <Plus size={16} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setModal('export', true)}
+                className="daw-btn-primary h-8 px-2.5 rounded-lg text-[10.5px] font-extrabold text-[#160a02] flex items-center gap-1 whitespace-nowrap shrink-0"
+              >
+                <Download size={12} />
+                <span className="hidden min-[400px]:inline">Exportar</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Mobile Row 2: PAT/SONG + Thumb Transport + Pre-Roll + Digital LCD + Metronome */}
+          <div className="h-[48px] px-1.5 flex items-center justify-between gap-1 bg-gradient-to-b from-[#252b35] to-[#1d222a] border-t border-[#0f1217]">
+            {/* PAT / SONG pill */}
+            <div className="flex flex-col p-[2px] rounded-md bg-[#11151b] border border-[#0b0e12] shrink-0">
+              <button
+                type="button"
+                onClick={() => setTransportMode('pattern')}
+                className={`px-1.5 py-[2px] rounded-[3px] text-[8.5px] font-extrabold leading-none transition-colors ${
+                  transportMode === 'pattern'
+                    ? 'bg-[#ff7a1a] text-[#140a02]'
+                    : 'text-[#7e8a9c]'
+                }`}
+              >
+                PAT
+              </button>
+              <button
+                type="button"
+                onClick={() => setTransportMode('song')}
+                className={`px-1.5 py-[2px] rounded-[3px] text-[8.5px] font-extrabold leading-none transition-colors mt-[2px] ${
+                  transportMode === 'song'
+                    ? 'bg-[#7ce838] text-[#101a08]'
+                    : 'text-[#7e8a9c]'
+                }`}
+              >
+                SONG
+              </button>
+            </div>
+
+            {/* Big thumb transport cluster */}
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => audioEngine.stop()}
+                aria-label="Ir al inicio"
+                className="daw-btn w-8 h-9 rounded-lg flex items-center justify-center text-[#dce3ee]"
+              >
+                <SkipBack size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={() => (isPlaying ? audioEngine.pause() : audioEngine.play())}
+                aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
+                className={`w-10 h-9 rounded-lg border flex items-center justify-center transition-all ${
+                  isPlaying
+                    ? 'bg-gradient-to-b from-[#9cf564] to-[#5ec41c] border-[#265608] text-[#0c1a04] shadow-[0_0_12px_rgba(124,232,56,0.45)]'
+                    : 'daw-btn text-[#e8eef7]'
+                }`}
+              >
+                {isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => audioEngine.stop()}
+                aria-label="Detener"
+                className="daw-btn w-8 h-9 rounded-lg flex items-center justify-center text-[#dce3ee]"
+              >
+                <Square size={12} fill="currentColor" />
+              </button>
+              <button
+                type="button"
+                onClick={() => audioEngine.toggleRecord()}
+                aria-label="Grabar"
+                className={`w-10 h-9 rounded-lg border flex items-center justify-center transition-all ${
+                  isRecording
+                    ? 'bg-[#ff3b30] border-[#ff8982] text-white animate-rec-pulse'
+                    : isPreRolling
+                      ? 'bg-[#ffb020] border-[#ffe0a3] text-[#140a02] animate-pulse'
+                      : 'daw-btn text-[#ff6055]'
+                }`}
+              >
+                <Circle size={14} fill="currentColor" />
+              </button>
+              <button
+                type="button"
+                onClick={cyclePreRoll}
+                title="Pre-roll antes de grabar"
+                className={`h-9 px-1.5 rounded-lg border text-[10px] font-mono font-extrabold whitespace-nowrap ${
+                  recordingPreRollSec > 0
+                    ? 'bg-[#ffb020]/18 border-[#ffb020]/55 text-[#ffd27a]'
+                    : 'bg-[#161a21] border-[#2a3240] text-[#7c8798]'
+                }`}
+              >
+                -{recordingPreRollSec}s
+              </button>
+            </div>
+
+            {/* Compact LCD + Metronome */}
+            <div className="flex items-center gap-1 min-w-0 shrink">
+              <div className="daw-lcd px-2 h-9 rounded-lg flex flex-col items-end justify-center min-w-[62px]">
+                <span
+                  ref={barRef}
+                  className={`text-[11px] font-mono font-bold leading-none tabular-nums ${
+                    isPreRolling ? 'text-[#ffb020]' : 'text-[#7ce838]'
+                  }`}
+                >
+                  {isPreRolling ? `-${preRollRemainingSec.toFixed(1)}s` : '1.1.1'}
+                </span>
+                <span
+                  ref={timeRef}
+                  className="text-[9.5px] font-mono text-[#aeb8c7] leading-none mt-0.5 tabular-nums"
+                >
+                  00:00.0
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setMetronome(!project.metronomeEnabled)}
+                aria-label="Metrónomo"
+                className={`w-8 h-9 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+                  project.metronomeEnabled
+                    ? 'bg-[#ff7a1a]/22 border-[#ff7a1a]/70 text-[#ffb066]'
+                    : 'daw-btn text-[#8e99aa]'
+                }`}
+              >
+                <Volume2 size={14} />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Mobile Slide-Over Studio Drawer (☰) */}
+        {drawerOpen && (
+          <div
+            className="fixed inset-0 z-[75] bg-black/65 backdrop-blur-[2px] flex"
+            onClick={() => setDrawerOpen(false)}
+          >
+            <aside
+              onClick={(e) => e.stopPropagation()}
+              className="w-[84vw] max-w-[316px] h-full bg-[#1b2028] border-r border-[#353f4f] shadow-[8px_0_32px_rgba(0,0,0,0.75)] flex flex-col overflow-hidden"
+            >
+              {/* Drawer Header */}
+              <div className="px-4 py-3 bg-[#151920] border-b border-[#29313e] flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-gradient-to-b from-[#ff9638] to-[#dc5606] border border-[#592302] flex items-center justify-center shrink-0">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                      <rect x="3" y="10" width="2.5" height="4" rx="1.2" fill="#140a02" />
+                      <rect x="7" y="6" width="2.5" height="12" rx="1.2" fill="#140a02" />
+                      <rect x="11" y="3.5" width="2.5" height="17" rx="1.2" fill="#140a02" />
+                      <rect x="15" y="7" width="2.5" height="10" rx="1.2" fill="#140a02" />
+                      <rect x="19" y="10" width="2.5" height="4" rx="1.2" fill="#140a02" />
+                    </svg>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-extrabold text-white leading-tight truncate">
+                      Onda Studio v2.0
+                    </div>
+                    <div className="text-[10px] text-[#8e99aa] truncate">{project.name}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-label="Cerrar menú"
+                  className="w-8 h-8 rounded-lg bg-[#262d38] text-[#cbd4e2] flex items-center justify-center shrink-0"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-3 space-y-4 pb-safe">
+                {/* Proyecto */}
+                <section className="space-y-1.5">
+                  <div className="px-1 text-[9.5px] font-extrabold uppercase tracking-widest text-[#7d889b]">
+                    Proyecto
+                  </div>
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={closeDrawerAnd(() => {
+                        audioEngine.stop();
+                        resetEmptyProject();
+                        addToast('Nuevo proyecto vacío listo', 'info');
+                      })}
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#242a34] hover:bg-[#2e3643] text-left text-xs font-semibold text-white flex items-center gap-2.5"
+                    >
+                      <Plus size={15} className="text-[#ff9138]" /> Nuevo proyecto vacío
+                    </button>
+                    <button
+                      type="button"
+                      onClick={closeDrawerAnd(() => setModal('projects', true))}
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#242a34] hover:bg-[#2e3643] text-left text-xs font-semibold text-white flex items-center gap-2.5"
+                    >
+                      <FolderOpen size={15} className="text-[#65cea0]" /> Abrir proyectos guardados
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={closeDrawerAnd(() => {
+                        void handleSave();
+                      })}
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#242a34] hover:bg-[#2e3643] text-left text-xs font-semibold text-white flex items-center gap-2.5 disabled:opacity-50"
+                    >
+                      <Save size={15} className="text-[#60a5fa]" />{' '}
+                      {saving ? 'Guardando...' : 'Guardar proyecto'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={closeDrawerAnd(() => {
+                        setMobilePane('playlist');
+                        triggerGlobalImport();
+                      })}
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#242a34] hover:bg-[#2e3643] text-left text-xs font-semibold text-white flex items-center gap-2.5"
+                    >
+                      <Upload size={15} className="text-[#f59e0b]" /> Importar Beat / Audio
+                    </button>
+                    <button
+                      type="button"
+                      onClick={closeDrawerAnd(() => setModal('export', true))}
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#ff7a1a]/18 border border-[#ff7a1a]/45 text-left text-xs font-bold text-[#ffd0a6] flex items-center gap-2.5"
+                    >
+                      <Download size={15} className="text-[#ff9138]" /> Exportar WAV / MP3 / Stems
+                    </button>
+                  </div>
+                </section>
+
+                {/* Edición */}
+                <section className="space-y-1.5">
+                  <div className="px-1 text-[9.5px] font-extrabold uppercase tracking-widest text-[#7d889b]">
+                    Edición
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!canUndo}
+                      onClick={closeDrawerAnd(undo)}
+                      className="py-2.5 px-3 rounded-xl bg-[#242a34] text-xs font-semibold text-white flex items-center justify-center gap-1.5 disabled:opacity-35"
+                    >
+                      <Undo2 size={14} /> Deshacer
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canRedo}
+                      onClick={closeDrawerAnd(redo)}
+                      className="py-2.5 px-3 rounded-xl bg-[#242a34] text-xs font-semibold text-white flex items-center justify-center gap-1.5 disabled:opacity-35"
+                    >
+                      <Redo2 size={14} /> Rehacer
+                    </button>
+                  </div>
+                  {(selectedClipId || selectedTrackId) && (
+                    <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={closeDrawerAnd(() => {
+                          if (selectedClipId) duplicateClip(selectedClipId);
+                          else if (selectedTrackId) duplicateTrack(selectedTrackId);
+                        })}
+                        className="py-2 px-3 rounded-xl bg-[#242a34] text-xs font-semibold text-[#dfe6f0] flex items-center justify-center gap-1.5"
+                      >
+                        <Copy size={13} /> Duplicar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={closeDrawerAnd(() => {
+                          if (selectedClipId) deleteClip(selectedClipId);
+                          else if (selectedTrackId) deleteTrack(selectedTrackId);
+                        })}
+                        className="py-2 px-3 rounded-xl bg-[#ff3b30]/15 border border-[#ff3b30]/40 text-xs font-semibold text-[#ff9992] flex items-center justify-center gap-1.5"
+                      >
+                        <Trash2 size={13} /> Eliminar
+                      </button>
+                    </div>
+                  )}
+                </section>
+
+                {/* Grabación & Opciones */}
+                <section className="space-y-2">
+                  <div className="px-1 text-[9.5px] font-extrabold uppercase tracking-widest text-[#7d889b]">
+                    Grabación y Estudio
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-[#151920] border border-[#28303e] space-y-2">
+                    <div className="text-[11px] font-bold text-[#dfe6f0]">
+                      Pre-roll al grabar
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {([0, 3, 5] as const).map((sec) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() => {
+                            setRecordingPreRollSec(sec);
+                            addToast(
+                              sec > 0 ? `Pre-roll configurado en ${sec}s` : 'Pre-roll desactivado',
+                              'info'
+                            );
+                          }}
+                          className={`py-2 rounded-lg text-xs font-mono font-bold border transition-colors ${
+                            recordingPreRollSec === sec
+                              ? 'bg-[#ffb020] border-[#ffd88a] text-[#140a02]'
+                              : 'bg-[#232934] border-[#313a49] text-[#cbd4e2]'
+                          }`}
+                        >
+                          {sec === 0 ? 'Off' : `${sec}s`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setMuteRecordedTrackWhileRecording(!muteRecordedTrackWhileRecording)}
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#242a34] flex items-center justify-between gap-2 text-left"
+                  >
+                    <span className="text-xs font-semibold text-white">
+                      Silenciar pista armada al grabar
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                        muteRecordedTrackWhileRecording
+                          ? 'bg-[#7ce838]/20 text-[#9df564] border border-[#7ce838]/45'
+                          : 'bg-[#14181f] text-[#7c8798] border border-[#2f3847]'
+                      }`}
+                    >
+                      {muteRecordedTrackWhileRecording ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setLowLatencyMonitor(!lowLatencyMonitor)}
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#242a34] flex items-center justify-between gap-2 text-left"
+                  >
+                    <span className="text-xs font-semibold text-white">
+                      Monitoreo baja latencia
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                        lowLatencyMonitor
+                          ? 'bg-[#06b6d4]/20 text-[#67e8f9] border border-[#06b6d4]/45'
+                          : 'bg-[#14181f] text-[#7c8798] border border-[#2f3847]'
+                      }`}
+                    >
+                      {lowLatencyMonitor ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setLoop(!project.loopEnabled)}
+                      className={`py-2 rounded-xl border text-[10.5px] font-bold flex flex-col items-center gap-1 ${
+                        project.loopEnabled
+                          ? 'bg-[#ff7a1a]/20 border-[#ff7a1a]/60 text-[#ffd0a6]'
+                          : 'bg-[#242a34] border-[#313a49] text-[#aeb8c7]'
+                      }`}
+                    >
+                      <Repeat size={13} /> Loop
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMetronome(!project.metronomeEnabled)}
+                      className={`py-2 rounded-xl border text-[10.5px] font-bold flex flex-col items-center gap-1 ${
+                        project.metronomeEnabled
+                          ? 'bg-[#7ce838]/18 border-[#7ce838]/55 text-[#9df564]'
+                          : 'bg-[#242a34] border-[#313a49] text-[#aeb8c7]'
+                      }`}
+                    >
+                      <Volume2 size={13} /> Metro
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSnapEnabled(!snapEnabled)}
+                      className={`py-2 rounded-xl border text-[10.5px] font-bold flex flex-col items-center gap-1 ${
+                        snapEnabled
+                          ? 'bg-[#3B82F6]/20 border-[#3B82F6]/60 text-[#93c5fd]'
+                          : 'bg-[#242a34] border-[#313a49] text-[#aeb8c7]'
+                      }`}
+                    >
+                      <Magnet size={13} /> Snap
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={closeDrawerAnd(() => setModal('latency', true))}
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#06b6d4]/14 border border-[#06b6d4]/40 text-left text-xs font-semibold text-[#9eeeff] flex items-center justify-between"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Timer size={14} /> Calibrar latencia del mic
+                    </span>
+                    <span className="font-mono text-[10.5px]">{recordingLatencyMs} ms</span>
+                  </button>
+                </section>
+
+                {/* Master & App */}
+                <section className="space-y-1.5">
+                  <div className="px-1 text-[9.5px] font-extrabold uppercase tracking-widest text-[#7d889b]">
+                    Master y Aplicación
+                  </div>
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={closeDrawerAnd(() => setModal('mastering', true))}
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#242a34] text-left text-xs font-semibold text-white flex items-center gap-2.5"
+                    >
+                      <Sparkles size={15} className="text-[#ff9138]" /> Masterización Pro
+                    </button>
+                    <button
+                      type="button"
+                      onClick={closeDrawerAnd(() => setModal('install', true))}
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#7ce838]/12 border border-[#7ce838]/40 text-left text-xs font-bold text-[#a9f578] flex items-center gap-2.5"
+                    >
+                      <MonitorDown size={15} /> Instalar App / Desktop
+                    </button>
+                    <button
+                      type="button"
+                      onClick={closeDrawerAnd(() => setModal('shortcuts', true))}
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#242a34] text-left text-xs font-semibold text-[#cbd4e2] flex items-center gap-2.5"
+                    >
+                      <Keyboard size={15} /> Atajos y guía rápida
+                    </button>
+                  </div>
+                </section>
+              </div>
+            </aside>
+          </div>
+        )}
+      </>
+    );
+  }
 
   return (
     <header className="shrink-0 z-40 select-none">

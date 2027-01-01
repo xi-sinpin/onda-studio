@@ -63,16 +63,16 @@ export const AddTrackModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-2.5 sm:p-4"
       onClick={() => setModal('addTrack', false)}
     >
       <div
-        className="w-full max-w-3xl bg-[#1A1A1E] border border-[#30303A] rounded-2xl shadow-2xl overflow-hidden"
+        className="w-full max-w-3xl max-h-[90dvh] flex flex-col bg-[#1A1A1E] border border-[#30303A] rounded-2xl shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-[#2A2A30] flex items-center justify-between">
+        <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-[#2A2A30] flex items-center justify-between shrink-0">
           <div>
-            <h2 className="text-lg font-bold text-white">Añadir nueva pista</h2>
+            <h2 className="text-base sm:text-lg font-bold text-white">Añadir nueva pista</h2>
             <p className="text-xs text-[#9A9AA6]">
               Elegí el tipo de pista que querés sumar a tu proyecto
             </p>
@@ -85,7 +85,7 @@ export const AddTrackModal: React.FC = () => {
           </button>
         </div>
 
-        <div className="p-6 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
+        <div className="p-4 sm:p-6 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 sm:gap-3.5">
           {TRACK_CARDS.map((card) => (
             <button
               key={card.type}

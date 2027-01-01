@@ -207,21 +207,21 @@ export const SamplerView: React.FC = () => {
   };
 
   return (
-    <div className="h-full bg-[#121216] p-3 flex gap-4 overflow-hidden">
+    <div className="h-full bg-[#121216] p-2.5 md:p-3 flex flex-col md:flex-row gap-3 md:gap-4 overflow-y-auto md:overflow-hidden">
       {/* LEFT: 4x4 MPC Pad Grid */}
-      <div className="flex flex-col gap-1.5 w-[390px] shrink-0">
+      <div className="flex flex-col gap-1.5 w-full md:w-[390px] shrink-0">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-bold text-white truncate">{track.name}</span>
           <div className="flex items-center gap-1 shrink-0">
             <button
               onClick={() => setActiveDockTab('samples')}
-              className="flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[10px] font-bold text-emerald-300 transition-colors"
+              className="flex items-center gap-1 px-2 py-1 md:py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[10px] font-bold text-emerald-300 transition-colors"
             >
               <Globe size={10} /> Explorar CC0
             </button>
             <button
               onClick={handleLoadDemoKit}
-              className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#24242E] hover:bg-[#10B981] hover:text-[#121214] text-[10px] font-semibold text-white transition-colors"
+              className="flex items-center gap-1 px-2 py-1 md:py-0.5 rounded bg-[#24242E] hover:bg-[#10B981] hover:text-[#121214] text-[10px] font-semibold text-white transition-colors"
             >
               <Sparkles size={10} /> Demo Synth
             </button>
@@ -229,7 +229,7 @@ export const SamplerView: React.FC = () => {
         </div>
 
         {/* CC0 Internet Packs quick strip */}
-        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
           {FREE_SAMPLER_PACKS.map((pk) => {
             const busy = loadingPackId === pk.id;
             return (
@@ -238,7 +238,7 @@ export const SamplerView: React.FC = () => {
                 onClick={() => handleLoadCc0Pack(pk.id)}
                 disabled={Boolean(loadingPackId)}
                 title={`${pk.name}: ${pk.tagline}`}
-                className="px-2 py-0.5 rounded bg-[#1A1A22] hover:bg-[#252532] border border-[#2B2B37] text-[9.5px] font-semibold text-[#D6D6E2] flex items-center gap-1 whitespace-nowrap disabled:opacity-60 transition-colors"
+                className="px-2 py-1 md:py-0.5 rounded bg-[#1A1A22] hover:bg-[#252532] border border-[#2B2B37] text-[9.5px] font-semibold text-[#D6D6E2] flex items-center gap-1 whitespace-nowrap disabled:opacity-60 transition-colors shrink-0"
               >
                 {busy ? (
                   <>
@@ -259,18 +259,20 @@ export const SamplerView: React.FC = () => {
           })}
         </div>
 
-        <div className="flex-1 grid grid-cols-4 grid-rows-4 gap-1.5">
+        <div className="aspect-square max-h-[340px] md:aspect-auto md:max-h-none md:flex-1 grid grid-cols-4 grid-rows-4 gap-1.5">
           {track.samplerPads.map((p) => {
             const isSel = p.index === selectedPadIndex;
             const loaded = Boolean(p.audioBufferId);
             return (
               <button
                 key={p.index}
-                onMouseDown={() => {
+                onPointerDown={(e) => {
+                  e.preventDefault();
                   setSelectedPadIndex(p.index);
                   if (loaded) audioEngine.triggerLiveSamplerPad(track.id, p.index);
                 }}
-                onMouseUp={() => audioEngine.stopLiveSamplerPad(track.id, p.index)}
+                onPointerUp={() => audioEngine.stopLiveSamplerPad(track.id, p.index)}
+                onPointerCancel={() => audioEngine.stopLiveSamplerPad(track.id, p.index)}
                 onDragOver={(e) => {
                   e.preventDefault();
                   setDragOverIdx(p.index);
@@ -286,7 +288,7 @@ export const SamplerView: React.FC = () => {
                     ? `0 0 0 1px ${p.color}90, 0 0 14px ${p.color}28, inset 0 1px 0 rgba(255,255,255,0.12)`
                     : 'inset 0 1px 0 rgba(255,255,255,0.05)',
                 }}
-                className="rounded-lg border p-1.5 flex flex-col justify-between text-left transition-all active:scale-95 active:brightness-125"
+                className="touch-none rounded-lg border p-1.5 flex flex-col justify-between text-left transition-all active:scale-95 active:brightness-125"
               >
                 <div className="flex items-center justify-between w-full">
                   <span className="text-[8.5px] font-mono font-bold text-[#9A9AA6]">
@@ -310,7 +312,7 @@ export const SamplerView: React.FC = () => {
 
       {/* RIGHT: Selected Pad Editor */}
       {pad && (
-        <div className="flex-1 min-w-[300px] bg-[#1A1A20] border border-[#2C2C36] rounded-xl p-3 flex flex-col justify-between gap-2 overflow-hidden">
+        <div className="w-full md:flex-1 md:min-w-[300px] shrink-0 md:shrink bg-[#1A1A20] border border-[#2C2C36] rounded-xl p-3 flex flex-col justify-between gap-2 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: pad.color }} />

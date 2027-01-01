@@ -17,6 +17,7 @@ import type {
   LyricLine,
   MasteringSettings,
   MidiNote,
+  MobilePane,
   NoteName,
   PlaylistToolMode,
   ProjectData,
@@ -204,6 +205,7 @@ export interface StudioStore {
   zoomY: number; // track height multiplier (0.75..1.8)
   transportMode: TransportMode;
   browserOpen: boolean;
+  mobilePane: MobilePane;
   dockMaximized: boolean;
   hintText: string;
   toolMode: PlaylistToolMode;
@@ -274,6 +276,7 @@ export interface StudioStore {
   setZoomY: (z: number) => void;
   setTransportMode: (mode: TransportMode) => void;
   setBrowserOpen: (open: boolean) => void;
+  setMobilePane: (pane: MobilePane) => void;
   setDockMaximized: (max: boolean) => void;
   setHintText: (text: string) => void;
   setToolMode: (mode: PlaylistToolMode) => void;
@@ -374,6 +377,7 @@ export interface StudioStore {
 }
 
 const initialProject = createInitialProject();
+const isMobileViewport = () => typeof window !== 'undefined' && window.innerWidth < 768;
 
 export const useStudioStore = create<StudioStore>((set, get) => ({
   project: initialProject,
@@ -392,6 +396,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   zoomY: 1,
   transportMode: 'song',
   browserOpen: true,
+  mobilePane: 'playlist',
   dockMaximized: false,
   hintText: 'Listo · Arrastrá un beat o abrí el Channel Rack (F6)',
   toolMode: 'select',
@@ -648,7 +653,12 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
 
   setSelectedClip: (selectedClipId) => set({ selectedClipId }),
   setSelectedPadIndex: (selectedPadIndex) => set({ selectedPadIndex }),
-  setActiveDockTab: (activeDockTab) => set({ activeDockTab, dockCollapsed: false }),
+  setActiveDockTab: (activeDockTab) =>
+    set({
+      activeDockTab,
+      dockCollapsed: false,
+      ...(isMobileViewport() ? { mobilePane: 'dock' as const } : {}),
+    }),
   setDockHeight: (dockHeight) => set({ dockHeight: clamp(dockHeight, 160, 560) }),
   setDockCollapsed: (dockCollapsed) => set({ dockCollapsed }),
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
@@ -656,7 +666,18 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   setZoomX: (zoomX) => set({ zoomX: clamp(zoomX, 16, 180) }),
   setZoomY: (zoomY) => set({ zoomY: clamp(zoomY, 0.72, 1.8) }),
   setTransportMode: (transportMode) => set({ transportMode }),
-  setBrowserOpen: (browserOpen) => set({ browserOpen }),
+  setBrowserOpen: (browserOpen) =>
+    set((s) => ({
+      browserOpen,
+      ...(isMobileViewport()
+        ? browserOpen
+          ? { mobilePane: 'browser' as const }
+          : s.mobilePane === 'browser'
+            ? { mobilePane: 'playlist' as const }
+            : {}
+        : {}),
+    })),
+  setMobilePane: (mobilePane) => set({ mobilePane }),
   setDockMaximized: (dockMaximized) => set({ dockMaximized, ...(dockMaximized ? { dockCollapsed: false } : {}) }),
   setHintText: (hintText) => set({ hintText }),
   setToolMode: (toolMode) => set({ toolMode }),
@@ -1071,7 +1092,12 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   },
 
   openVocalFreshForTrack: (trackId) => {
-    set({ selectedTrackId: trackId, activeDockTab: 'vocal-fresh', dockCollapsed: false });
+    set({
+      selectedTrackId: trackId,
+      activeDockTab: 'vocal-fresh',
+      dockCollapsed: false,
+      ...(isMobileViewport() ? { mobilePane: 'dock' as const } : {}),
+    });
     get().ensureVocalFreshOnTrack(trackId);
   },
 

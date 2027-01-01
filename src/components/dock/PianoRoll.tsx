@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BarChart3, Paintbrush, Pencil, Trash2 } from 'lucide-react';
+import { BarChart3, Eraser, Paintbrush, Pencil, Trash2 } from 'lucide-react';
 import type { Clip, GridDivision, MidiNote, Track } from '../../types/studio';
 import { useStudioStore } from '../../store/useStudioStore';
 import { audioEngine } from '../../audio/AudioEngine';
@@ -47,7 +47,7 @@ export const PianoRoll: React.FC<PianoRollProps> = ({ track, clip }) => {
 
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [beatWidth, setBeatWidth] = useState(56);
-  const [tool, setTool] = useState<'draw' | 'brush'>('draw');
+  const [tool, setTool] = useState<'draw' | 'brush' | 'erase'>('draw');
   const [chordId, setChordId] = useState('single');
   const [scaleSnap, setScaleSnap] = useState(false);
   const [showVelLane, setShowVelLane] = useState(true);
@@ -192,6 +192,7 @@ export const PianoRoll: React.FC<PianoRollProps> = ({ track, clip }) => {
       erasingRef.current = true;
       return;
     }
+    if (tool === 'erase') return;
     if (e.button !== 0 || !gridRef.current) return;
     const rect = gridRef.current.getBoundingClientRect();
     const x = e.clientX - rect.left;
@@ -232,7 +233,7 @@ export const PianoRoll: React.FC<PianoRollProps> = ({ track, clip }) => {
   };
 
   const handleNoteDrag = (e: React.PointerEvent<HTMLDivElement>, noteId: string) => {
-    if (e.button === 2) {
+    if (e.button === 2 || tool === 'erase') {
       e.stopPropagation();
       erasingRef.current = true;
       deleteMidiNote(clip.id, noteId);
@@ -320,14 +321,14 @@ export const PianoRoll: React.FC<PianoRollProps> = ({ track, clip }) => {
       onContextMenu={(e) => e.preventDefault()}
     >
       {/* FL-style Piano Roll Toolbar */}
-      <div className="px-2.5 py-1 bg-gradient-to-b from-[#2f3641] to-[#232831] border-b border-[#12151a] flex flex-wrap items-center justify-between gap-1.5 shrink-0">
-        <div className="flex items-center gap-1.5">
-          {/* Lápiz / Brocha segmented toggle */}
-          <div className="flex items-center bg-[#161a20] border border-[#12151a] rounded p-0.5">
+      <div className="px-2.5 py-1.5 md:py-1 bg-gradient-to-b from-[#2f3641] to-[#232831] border-b border-[#12151a] flex flex-nowrap md:flex-wrap items-center justify-between gap-1.5 shrink-0 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Lápiz / Brocha / Borrar segmented toggle */}
+          <div className="flex items-center bg-[#161a20] border border-[#12151a] rounded p-0.5 shrink-0">
             <button
               onClick={() => setTool('draw')}
               onMouseEnter={() => setHintText('Lápiz: 1 clic coloca nota (recuerda duración)')}
-              className={`px-2 py-0.5 rounded-[3px] text-[10px] font-bold flex items-center gap-1 transition-colors ${
+              className={`px-2 py-1 md:py-0.5 rounded-[3px] text-[10px] font-bold flex items-center gap-1 whitespace-nowrap transition-colors ${
                 tool === 'draw' ? 'bg-[#65cea0] text-[#0b1f16]' : 'text-[#9aa4b3] hover:text-white'
               }`}
             >
@@ -336,11 +337,20 @@ export const PianoRoll: React.FC<PianoRollProps> = ({ track, clip }) => {
             <button
               onClick={() => setTool('brush')}
               onMouseEnter={() => setHintText('Brocha: arrastrá para pintar redobles / rolls')}
-              className={`px-2 py-0.5 rounded-[3px] text-[10px] font-bold flex items-center gap-1 transition-colors ${
+              className={`px-2 py-1 md:py-0.5 rounded-[3px] text-[10px] font-bold flex items-center gap-1 whitespace-nowrap transition-colors ${
                 tool === 'brush' ? 'bg-[#ff7a1a] text-[#140a02]' : 'text-[#9aa4b3] hover:text-white'
               }`}
             >
               <Paintbrush size={10} /> Brocha
+            </button>
+            <button
+              onClick={() => setTool('erase')}
+              onMouseEnter={() => setHintText('Borrar: tocá cualquier nota para eliminarla')}
+              className={`px-2 py-1 md:py-0.5 rounded-[3px] text-[10px] font-bold flex items-center gap-1 whitespace-nowrap transition-colors ${
+                tool === 'erase' ? 'bg-[#ff3b30] text-white' : 'text-[#9aa4b3] hover:text-white'
+              }`}
+            >
+              <Eraser size={10} /> Borrar
             </button>
           </div>
 
@@ -362,7 +372,7 @@ export const PianoRoll: React.FC<PianoRollProps> = ({ track, clip }) => {
           <button
             onClick={() => setScaleSnap((v) => !v)}
             onMouseEnter={() => setHintText(`Ajustar notas automáticamente a ${project.key} ${project.scale}`)}
-            className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors ${
+            className={`px-2 py-0.5 rounded text-[10px] font-bold border whitespace-nowrap transition-colors ${
               scaleSnap
                 ? 'bg-[#65cea0]/22 border-[#65cea0] text-[#8ef0c4]'
                 : 'bg-[#1a1f26] border-[#323a47] text-[#9aa4b3] hover:text-white'
@@ -395,14 +405,14 @@ export const PianoRoll: React.FC<PianoRollProps> = ({ track, clip }) => {
 
           <button
             onClick={() => quantizeClipNotes(clip.id, gridDivision)}
-            className="px-2 py-0.5 rounded bg-[#2c3440] hover:bg-[#65cea0] hover:text-[#0b1f16] border border-[#15181e] text-[10px] font-bold text-white transition-colors"
+            className="px-2 py-0.5 rounded bg-[#2c3440] hover:bg-[#65cea0] hover:text-[#0b1f16] border border-[#15181e] text-[10px] font-bold text-white whitespace-nowrap transition-colors"
           >
             Cuantizar
           </button>
 
           <button
             onClick={() => setShowVelLane((v) => !v)}
-            className={`px-2 py-0.5 rounded text-[10px] font-bold flex items-center gap-1 border transition-colors ${
+            className={`px-2 py-0.5 rounded text-[10px] font-bold flex items-center gap-1 border whitespace-nowrap transition-colors ${
               showVelLane
                 ? 'bg-[#65cea0]/20 border-[#65cea0]/70 text-[#8ef0c4]'
                 : 'bg-[#1a1f26] border-[#323a47] text-[#9aa4b3]'
@@ -452,11 +462,15 @@ export const PianoRoll: React.FC<PianoRollProps> = ({ track, clip }) => {
                 return (
                   <button
                     key={p}
-                    onMouseDown={() => audioEngine.triggerLiveNoteOn(track.id, p, 0.85)}
-                    onMouseUp={() => audioEngine.triggerLiveNoteOff(track.id, p)}
-                    onMouseLeave={() => audioEngine.triggerLiveNoteOff(track.id, p)}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      audioEngine.triggerLiveNoteOn(track.id, p, 0.85);
+                    }}
+                    onPointerUp={() => audioEngine.triggerLiveNoteOff(track.id, p)}
+                    onPointerCancel={() => audioEngine.triggerLiveNoteOff(track.id, p)}
+                    onPointerLeave={() => audioEngine.triggerLiveNoteOff(track.id, p)}
                     style={{ height: KEY_HEIGHT }}
-                    className={`w-full flex items-center justify-end pr-1.5 text-[8.5px] font-mono border-b border-[#12151a] transition-colors ${
+                    className={`touch-none w-full flex items-center justify-end pr-1.5 text-[8.5px] font-mono border-b border-[#12151a] transition-colors ${
                       black
                         ? 'bg-[#222730] text-[#9aa4b3] hover:bg-[#323a48]'
                         : 'bg-[#e6ebf2] text-[#171b22] hover:bg-white'

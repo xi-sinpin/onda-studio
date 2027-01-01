@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { BarChart3, Plus, Sparkles, Trash2, Volume2 } from 'lucide-react';
 import type { DrumKitId, KickStyleId, Track } from '../../types/studio';
 import { useStudioStore } from '../../store/useStudioStore';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import {
   DRUM_GROOVE_PRESETS,
   DRUM_KITS,
@@ -12,6 +13,7 @@ import { audioEngine } from '../../audio/AudioEngine';
 import { clamp } from '../../utils/music';
 
 export const DrumMachineView: React.FC<{ track: Track }> = ({ track }) => {
+  const isMobile = useIsMobile();
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const setDrumKit = useStudioStore((s) => s.setDrumKit);
   const setDrumKickStyle = useStudioStore((s) => s.setDrumKickStyle);
@@ -124,8 +126,8 @@ export const DrumMachineView: React.FC<{ track: Track }> = ({ track }) => {
       onContextMenu={(e) => e.preventDefault()}
     >
       {/* Channel Rack Top Header */}
-      <div className="px-2.5 py-1 bg-gradient-to-b from-[#2f3641] to-[#232831] border-b border-[#12151a] flex flex-wrap items-center justify-between gap-1.5 shrink-0">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="px-2.5 py-1.5 md:py-1 bg-gradient-to-b from-[#2f3641] to-[#232831] border-b border-[#12151a] flex flex-nowrap md:flex-wrap items-center justify-between gap-1.5 shrink-0 overflow-x-auto no-scrollbar">
+        <div className="flex flex-nowrap md:flex-wrap items-center gap-1.5 shrink-0">
           {/* Pattern Selector A-H */}
           <div className="flex items-center gap-0.5 bg-[#161a20] border border-[#12151a] rounded p-0.5">
             {DRUM_PATTERN_IDS.map((pid) => (
@@ -284,16 +286,24 @@ export const DrumMachineView: React.FC<{ track: Track }> = ({ track }) => {
       </div>
 
       {/* Main Channel Rack Matrix */}
-      <div className="flex-1 min-h-0 overflow-auto px-2.5 py-1.5">
+      <div className="flex-1 min-h-0 overflow-auto px-2 md:px-2.5 py-1.5">
         <div
-          className="space-y-1"
-          style={{ minWidth: stepCount === 32 ? 1080 : 760 }}
+          className="space-y-1.5 md:space-y-1"
+          style={{
+            minWidth: isMobile
+              ? stepCount === 32
+                ? 860
+                : 540
+              : stepCount === 32
+                ? 1080
+                : 760,
+          }}
         >
           {/* Direct-DOM Step Playhead LED Strip */}
           <div className="flex items-center gap-1.5 pb-0.5">
-            <div className="w-[272px] shrink-0 text-[9px] font-mono text-[#7c8798] px-1 flex justify-between">
-              <span>LED · VOL · PAN</span>
-              <span>Clic izq: pintar · Der: borrar</span>
+            <div className="sticky left-0 z-10 bg-[#1d2229] w-[144px] md:w-[272px] shrink-0 text-[9px] font-mono text-[#7c8798] px-1 flex justify-between">
+              <span>{isMobile ? 'CANAL' : 'LED · VOL · PAN'}</span>
+              <span className="hidden md:inline">Clic izq: pintar · Der: borrar</span>
             </div>
             <div
               ref={ledStripRef}
@@ -320,9 +330,9 @@ export const DrumMachineView: React.FC<{ track: Track }> = ({ track }) => {
             const isKick = sound.id === 'kick';
             return (
               <div key={sound.id} className="flex items-center gap-1.5">
-                {/* Left FL Channel Header */}
+                {/* Left FL Channel Header (sticky on mobile scroll) */}
                 <div
-                  className={`w-[272px] shrink-0 flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border transition-colors ${
+                  className={`sticky left-0 z-10 w-[144px] md:w-[272px] shrink-0 flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border transition-colors ${
                     isSelRow
                       ? 'bg-[#2c3440] border-[#ff7a1a]/65'
                       : 'bg-[#232831] border-[#14171d] hover:border-[#37404f]'
@@ -332,7 +342,7 @@ export const DrumMachineView: React.FC<{ track: Track }> = ({ track }) => {
                   <button
                     onClick={() => updateDrumSound(track.id, sound.id, { muted: !sound.muted })}
                     title={sound.muted ? 'Activar canal' : 'Silenciar canal'}
-                    className="w-3.5 h-3.5 rounded-full bg-[#14171d] border border-[#0b0d10] flex items-center justify-center shrink-0"
+                    className="w-4 h-4 md:w-3.5 md:h-3.5 rounded-full bg-[#14171d] border border-[#0b0d10] flex items-center justify-center shrink-0"
                   >
                     <span
                       className={`w-2 h-2 rounded-full ${
@@ -344,14 +354,14 @@ export const DrumMachineView: React.FC<{ track: Track }> = ({ track }) => {
                   {/* Solo */}
                   <button
                     onClick={() => updateDrumSound(track.id, sound.id, { solo: !sound.solo })}
-                    className={`w-3.5 h-4 rounded-[2px] text-[7.5px] font-bold shrink-0 ${
+                    className={`w-4 h-5 md:w-3.5 md:h-4 rounded-[2px] text-[7.5px] font-bold shrink-0 ${
                       sound.solo ? 'bg-[#3B82F6] text-white' : 'bg-[#171b22] text-[#7c8796]'
                     }`}
                   >
                     S
                   </button>
 
-                  {/* Vol & Pan mini sliders */}
+                  {/* Vol & Pan mini sliders (desktop only) */}
                   <input
                     type="range"
                     min={0}
@@ -362,7 +372,7 @@ export const DrumMachineView: React.FC<{ track: Track }> = ({ track }) => {
                       updateDrumSound(track.id, sound.id, { volume: parseFloat(e.target.value) })
                     }
                     title={`Volumen ${sound.name}: ${Math.round(sound.volume * 100)}%`}
-                    className="bl-slider w-10 shrink-0"
+                    className="hidden md:block bl-slider w-10 shrink-0"
                   />
                   <input
                     type="range"
@@ -374,17 +384,17 @@ export const DrumMachineView: React.FC<{ track: Track }> = ({ track }) => {
                       updateDrumSound(track.id, sound.id, { pan: parseFloat(e.target.value) })
                     }
                     title={`Paneo: ${sound.pan.toFixed(2)}`}
-                    className="bl-slider w-8 shrink-0"
+                    className="hidden md:block bl-slider w-8 shrink-0"
                   />
 
-                  {/* Beveled Channel Button (FL signature) */}
+                  {/* Beveled Channel Button */}
                   <button
                     onClick={() => {
                       setSelectedSoundId(sound.id);
                       audioEngine.triggerLiveDrum(track.id, sound.id);
                     }}
                     title={`Probar y seleccionar ${sound.name} para Graph Editor`}
-                    className={`flex-1 h-[22px] rounded-[3px] px-1.5 text-[10px] font-bold text-left truncate border transition-all active:brightness-125 ${
+                    className={`flex-1 min-w-0 h-[30px] md:h-[22px] rounded-[3px] px-1.5 text-[10px] font-bold text-left truncate border transition-all active:brightness-125 ${
                       isKick
                         ? 'bg-gradient-to-b from-[#49382d] to-[#32261f] border-[#6e4c36] text-[#ffd4a6]'
                         : isSelRow
@@ -395,18 +405,18 @@ export const DrumMachineView: React.FC<{ track: Track }> = ({ track }) => {
                     {sound.shortName}
                   </button>
 
-                  {/* 1-Click FL Row Fill pills */}
+                  {/* 1-Click Row Fill pills */}
                   <button
                     onClick={() => fillDrumRow(track.id, dm.activePattern, sound.id, 2)}
                     onMouseEnter={() => setHintText(`Rellenar ${sound.shortName} cada 2 pasos`)}
-                    className="px-1 h-[18px] rounded-[2px] bg-[#1a1e24] hover:bg-[#ff7a1a] hover:text-[#12151a] border border-[#2d3542] text-[8px] font-mono font-bold text-[#9ca7b8] shrink-0"
+                    className="hidden sm:inline-flex items-center px-1 h-[18px] rounded-[2px] bg-[#1a1e24] hover:bg-[#ff7a1a] hover:text-[#12151a] border border-[#2d3542] text-[8px] font-mono font-bold text-[#9ca7b8] shrink-0"
                   >
                     2p
                   </button>
                   <button
                     onClick={() => fillDrumRow(track.id, dm.activePattern, sound.id, 4)}
                     onMouseEnter={() => setHintText(`Rellenar ${sound.shortName} cada 4 pasos`)}
-                    className="px-1 h-[18px] rounded-[2px] bg-[#1a1e24] hover:bg-[#7ce838] hover:text-[#11190b] border border-[#2d3542] text-[8px] font-mono font-bold text-[#9ca7b8] shrink-0"
+                    className="hidden sm:inline-flex items-center px-1 h-[18px] rounded-[2px] bg-[#1a1e24] hover:bg-[#7ce838] hover:text-[#11190b] border border-[#2d3542] text-[8px] font-mono font-bold text-[#9ca7b8] shrink-0"
                   >
                     4p
                   </button>
@@ -434,7 +444,7 @@ export const DrumMachineView: React.FC<{ track: Track }> = ({ track }) => {
                         onPointerDown={(e) => handleStepPointerDown(e, sound.id, stepIdx, isLit)}
                         onPointerEnter={() => handleStepPointerEnter(sound.id, stepIdx, isLit)}
                         style={{ opacity: isLit ? clamp(0.45 + vel * 0.55, 0.45, 1) : 1 }}
-                        className={`h-[24px] rounded-[3px] transition-transform active:scale-95 ${btnClass}`}
+                        className={`h-[32px] md:h-[24px] rounded-[3px] transition-transform active:scale-95 ${btnClass}`}
                         title={`${sound.shortName} · Paso ${stepIdx + 1} · Vel ${Math.round(vel * 100)}%`}
                       />
                     );
@@ -447,7 +457,7 @@ export const DrumMachineView: React.FC<{ track: Track }> = ({ track }) => {
           {/* Inline Graph Editor (Per-Step Velocity Bars) */}
           {showGraph && selectedSound && (
             <div className="flex items-stretch gap-1.5 pt-1.5 border-t border-[#12151a]">
-              <div className="w-[272px] shrink-0 bg-[#1a1f26] border border-[#2c3442] rounded-[4px] px-2 py-1 flex flex-col justify-between">
+              <div className="sticky left-0 z-10 w-[144px] md:w-[272px] shrink-0 bg-[#1a1f26] border border-[#2c3442] rounded-[4px] px-2 py-1 flex flex-col justify-between">
                 <div className="flex items-center justify-between">
                   <span className="text-[9.5px] font-bold text-[#65cea0] uppercase tracking-wider">
                     Graph · Velocity

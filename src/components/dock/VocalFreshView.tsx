@@ -312,9 +312,9 @@ export const VocalFreshView: React.FC = () => {
   const grPct = clamp((-grDb / 18) * 100, 0, 100);
 
   return (
-    <div className="h-full bg-[#121216] px-4 py-2.5 flex items-stretch justify-between gap-4 overflow-x-auto overflow-y-hidden">
+    <div className="h-full bg-[#121216] px-3 lg:px-4 py-2.5 flex flex-col lg:flex-row items-stretch lg:justify-between gap-3 lg:gap-4 overflow-y-auto lg:overflow-y-hidden lg:overflow-x-auto">
       {/* LEFT COLUMN: Title + Magic Auto-Adjust Button + Mic/Demo + Style Selector */}
-      <div className="w-[310px] shrink-0 flex flex-col justify-between gap-2 bg-[#1A1A21] border border-[#2C2C38] rounded-xl p-3">
+      <div className="w-full lg:w-[310px] shrink-0 flex flex-col justify-between gap-2 bg-[#1A1A21] border border-[#2C2C38] rounded-xl p-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#06B6D4] to-[#F12C18] flex items-center justify-center shrink-0">
@@ -431,7 +431,7 @@ export const VocalFreshView: React.FC = () => {
       </div>
 
       {/* CENTER COLUMN: Macro Freshness/Mix Dial + A/B Switch + GR Meter */}
-      <div className="w-[225px] shrink-0 flex flex-col items-center justify-between gap-1.5 bg-[#1A1A21] border border-[#2C2C38] rounded-xl py-2.5 px-3">
+      <div className="w-full lg:w-[225px] shrink-0 flex flex-col items-center justify-between gap-1.5 bg-[#1A1A21] border border-[#2C2C38] rounded-xl py-2.5 px-3">
         {/* A/B Switch */}
         <div className="w-full flex flex-col items-center gap-1">
           <div className="w-full grid grid-cols-2 bg-[#121216] border border-[#2E2E3A] rounded-lg p-0.5">
@@ -464,7 +464,7 @@ export const VocalFreshView: React.FC = () => {
 
         {/* Big Macro Dial */}
         <div
-          className="relative cursor-ns-resize select-none"
+          className="relative cursor-ns-resize touch-none select-none"
           style={{ width: dialSize, height: dialSize }}
           onPointerDown={handleDialPointerDown}
           onDoubleClick={() => handleMacroParam('freshness', 85)}
@@ -522,8 +522,8 @@ export const VocalFreshView: React.FC = () => {
       </div>
 
       {/* RIGHT COLUMN: 6 Fine-Tune Knobs + Visual Auto-Mix Summary */}
-      <div className="flex-1 min-w-[440px] flex flex-col justify-between gap-2 bg-[#1A1A21] border border-[#2C2C38] rounded-xl p-3">
-        <div className="grid grid-cols-6 gap-1.5 items-center pt-0.5">
+      <div className="w-full lg:flex-1 lg:min-w-[440px] flex flex-col justify-between gap-2 bg-[#1A1A21] border border-[#2C2C38] rounded-xl p-3 shrink-0 lg:shrink">
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-1.5 items-center pt-0.5">
           <div className="flex flex-col items-center">
             <Knob
               label="Clean"

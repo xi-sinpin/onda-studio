@@ -72,11 +72,11 @@ export const ShortcutsModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-3"
+      className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-2.5 sm:p-3"
       onClick={() => setModal('shortcuts', false)}
     >
       <div
-        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto bg-[#20252d] border border-[#3a4352] rounded-2xl shadow-2xl"
+        className="w-full max-w-3xl max-h-[90dvh] overflow-y-auto bg-[#20252d] border border-[#3a4352] rounded-2xl shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-3 bg-gradient-to-b from-[#2f3641] to-[#232831] border-b border-[#12151a] flex items-center justify-between sticky top-0 z-10">

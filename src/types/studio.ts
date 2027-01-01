@@ -328,6 +328,8 @@ export type DockTab =
   | 'lyrics'
   | 'tuner';
 
+export type MobilePane = 'playlist' | 'dock' | 'browser';
+
 export type VocalFreshStyle =
   | 'trap-urbano'
   | 'reggaeton-rkt'

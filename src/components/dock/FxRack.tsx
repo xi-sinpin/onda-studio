@@ -31,13 +31,13 @@ export const FxRack: React.FC = () => {
   return (
     <div className="h-full flex flex-col bg-[#111116]">
       {/* FX Header: Track badge + Preset selector + Add effect */}
-      <div className="px-3 py-1.5 bg-gradient-to-b from-[#1a1a21] to-[#15151b] border-b border-[#272730] flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="px-3 py-1.5 bg-gradient-to-b from-[#1a1a21] to-[#15151b] border-b border-[#272730] flex flex-nowrap md:flex-wrap items-center justify-between gap-2 md:gap-3 shrink-0 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-2 min-w-0 shrink-0">
           <span
             className="w-2.5 h-2.5 rounded-full shrink-0 shadow-[0_0_6px_rgba(255,255,255,0.18)]"
             style={{ backgroundColor: track.color }}
           />
-          <span className="text-xs font-bold text-white truncate">{track.name}</span>
+          <span className="text-xs font-bold text-white truncate max-w-[130px] sm:max-w-none">{track.name}</span>
           <span className="text-[10px] text-[#7a7a88] hidden sm:inline">
             · {track.fxChain.length} {track.fxChain.length === 1 ? 'efecto' : 'efectos'}
           </span>

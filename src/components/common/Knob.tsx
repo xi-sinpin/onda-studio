@@ -97,7 +97,7 @@ export const Knob: React.FC<KnobProps> = ({
       title={`${label}: ${display} (Arrastrá verticalmente · Shift=Fino · Doble clic=Reset)`}
     >
       <div
-        className={`relative cursor-ns-resize rounded-full flex items-center justify-center transition-transform ${
+        className={`relative cursor-ns-resize touch-none rounded-full flex items-center justify-center transition-transform ${
           dragging ? 'scale-105' : 'hover:scale-105'
         }`}
         style={{ width: size, height: size }}

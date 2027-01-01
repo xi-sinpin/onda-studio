@@ -43,24 +43,24 @@ export const MasteringModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-2.5 sm:p-4"
       onClick={() => setModal('mastering', false)}
     >
       <div
-        className="w-full max-w-2xl bg-[#1e232b] border border-[#3a4352] rounded-2xl shadow-2xl overflow-hidden"
+        className="w-full max-w-2xl max-h-[90dvh] flex flex-col bg-[#1e232b] border border-[#3a4352] rounded-2xl shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 bg-gradient-to-b from-[#2b313c] to-[#202630] border-b border-[#12161c] flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-[#ff7a1a]/18 border border-[#ff7a1a]/45 text-[#ff9138] flex items-center justify-center">
+        <div className="px-4 sm:px-6 py-3 sm:py-4 bg-gradient-to-b from-[#2b313c] to-[#202630] border-b border-[#12161c] flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-[#ff7a1a]/18 border border-[#ff7a1a]/45 text-[#ff9138] flex items-center justify-center shrink-0">
               <Sparkles size={18} />
             </div>
-            <div>
-              <h2 className="text-base font-extrabold text-white">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-extrabold text-white leading-tight">
                 Masterización Transparente de Estudio
               </h2>
-              <p className="text-[11px] text-[#98a3b3]">
+              <p className="text-[10.5px] sm:text-[11px] text-[#98a3b3] leading-snug">
                 EQ de fase coherente + Auto-Headroom + Glue 110Hz SC + Limitador Lookahead 3.5 ms (-1.0 dBTP)
               </p>
             </div>
@@ -68,16 +68,16 @@ export const MasteringModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setModal('mastering', false)}
-            className="p-1.5 rounded-lg text-[#9aa4b4] hover:text-white hover:bg-[#353d4a]"
+            className="p-1.5 rounded-lg text-[#9aa4b4] hover:text-white hover:bg-[#353d4a] shrink-0"
           >
             <X size={18} />
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
           {/* Top preview controls: Play/Pause + A/B Original vs Master + Active toggle */}
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#151920] border border-[#2a313e] rounded-xl p-2.5">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[#151920] border border-[#2a313e] rounded-xl p-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => (isPlaying ? audioEngine.pause() : audioEngine.play())}
@@ -95,7 +95,7 @@ export const MasteringModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => updateMastering({ bypassAB: true })}
-                  className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+                  className={`px-2.5 sm:px-3 py-1 rounded-md text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap ${
                     !isMasterActive
                       ? 'bg-[#323b4a] text-white'
                       : 'text-[#8e99aa] hover:text-white'
@@ -106,7 +106,7 @@ export const MasteringModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => updateMastering({ enabled: true, bypassAB: false })}
-                  className={`px-3 py-1 rounded-md text-xs font-bold transition-colors ${
+                  className={`px-2.5 sm:px-3 py-1 rounded-md text-[11px] sm:text-xs font-bold transition-colors whitespace-nowrap ${
                     isMasterActive
                       ? 'bg-[#ff7a1a] text-[#140a02]'
                       : 'text-[#8e99aa] hover:text-white'
@@ -136,7 +136,7 @@ export const MasteringModal: React.FC = () => {
           </div>
 
           {/* 4 Mastering Preset Cards */}
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {MASTERING_PRESET_INFO.map((p) => {
               const active = mastering.preset === p.id;
               return (
