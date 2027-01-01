@@ -79,14 +79,16 @@ export function secondsToBeats(seconds: number, bpm: number): number {
 }
 
 export function formatTimecode(seconds: number): string {
-  const safe = Math.max(0, seconds);
+  const neg = seconds < -0.04;
+  const safe = Math.abs(seconds);
   const mins = Math.floor(safe / 60);
   const secs = Math.floor(safe % 60);
   const tenths = Math.floor((safe - Math.floor(safe)) * 10);
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
+  return `${neg ? '-' : ''}${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
 }
 
 export function formatBarBeat(beats: number, timeSignature: [number, number]): string {
+  if (beats < -0.001) return 'PRE';
   const safe = Math.max(0, beats);
   const beatsPerBar = timeSignature[0] * (4 / timeSignature[1]);
   const bar = Math.floor(safe / beatsPerBar) + 1;

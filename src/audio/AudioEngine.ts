@@ -117,6 +117,8 @@ class AudioEngineImpl {
   private playheadRaf: number | null = null;
   private isPlaying = false;
   private isRecording = false;
+  private isPreRolling = false;
+  private preRollPunchBeat = 0;
   private playStartCtxTime = 0;
   private playStartBeat = 0;
   private lastScheduledBeat = -0.001;
@@ -658,6 +660,11 @@ class AudioEngineImpl {
     return this.playStartBeat + secondsToBeats(elapsed, bpm);
   }
 
+  private isTrackMutedForRecord(trackId: string): boolean {
+    if (!useStudioStore.getState().muteRecordedTrackWhileRecording) return false;
+    return (this.isPreRolling || this.isRecording) && this.recTrackIds.includes(trackId);
+  }
+
   // ---- Transport ----
   async play(fromBeat?: number): Promise<void> {
     const ctx = await this.init();
@@ -672,10 +679,11 @@ class AudioEngineImpl {
     this.isPlaying = true;
     this.playStartBeat = startBeat;
     this.playStartCtxTime = ctx.currentTime + 0.03;
-    this.lastScheduledBeat = startBeat - 0.0001;
+    this.lastScheduledBeat = startBeat;
 
     store.setIsPlaying(true);
-    store.setPlayheadBeat(startBeat);
+    store.setPlayheadBeat(Math.max(0, startBeat));
+    this.emitPlayhead(startBeat);
 
     this.startSchedulerLoop();
     this.startPlayheadRaf();
@@ -687,11 +695,18 @@ class AudioEngineImpl {
     this.isPlaying = false;
     const store = useStudioStore.getState();
     store.setIsPlaying(false);
-    store.setPlayheadBeat(beat);
-    this.emitPlayhead(beat);
+    store.setPlayheadBeat(Math.max(0, beat));
+    this.emitPlayhead(Math.max(0, beat));
   }
 
   stop(): void {
+    if (this.isPreRolling) {
+      this.cancelPreRoll(true);
+      const store = useStudioStore.getState();
+      store.setPlayheadBeat(0);
+      this.emitPlayhead(0);
+      return;
+    }
     if (this.isRecording) {
       this.stopRecording();
     }
@@ -724,6 +739,10 @@ class AudioEngineImpl {
       this.countInTimer = null;
       useStudioStore.getState().setCountInRemaining(0);
       useStudioStore.getState().addToast('Cuenta regresiva cancelada', 'info');
+      return;
+    }
+    if (this.isPreRolling) {
+      this.cancelPreRoll();
       return;
     }
     if (this.isRecording) {
@@ -783,21 +802,38 @@ class AudioEngineImpl {
       const proj = store.project;
       const currentBeat = this.getCurrentBeat();
 
-      if (store.transportMode === 'pattern' && !this.isRecording) {
+      if (this.isPreRolling) {
+        const remSec = Math.max(0, beatsToSeconds(this.preRollPunchBeat - currentBeat, proj.bpm));
+        if (currentBeat >= this.preRollPunchBeat) {
+          this.isPreRolling = false;
+          this.isRecording = true;
+          store.setPreRollState(false, 0, this.preRollPunchBeat);
+          store.setIsRecording(true);
+          store.addToast('● ¡Grabando ahora! (sobrescribe solo esta pista)', 'info');
+        } else if (Math.abs(remSec - store.preRollRemainingSec) >= 0.04) {
+          store.setPreRollState(true, remSec, this.preRollPunchBeat);
+        }
+      }
+
+      if (store.transportMode === 'pattern' && !(this.isRecording || this.isPreRolling)) {
         const dmTrack = this.getActiveDrumTrack(proj);
         const patBeats = (dmTrack?.drumMachine.stepCount || 16) * 0.25;
         if (currentBeat >= patBeats) {
           this.playStartBeat = 0;
           this.playStartCtxTime = this.ctx.currentTime + 0.01;
-          this.lastScheduledBeat = -0.0001;
+          this.lastScheduledBeat = 0;
           this.emitPlayhead(0);
         } else {
           this.emitPlayhead(currentBeat);
         }
-      } else if (proj.loopEnabled && !this.isRecording && currentBeat >= proj.loopEndBeat) {
+      } else if (
+        proj.loopEnabled &&
+        !(this.isRecording || this.isPreRolling) &&
+        currentBeat >= proj.loopEndBeat
+      ) {
         this.playStartBeat = proj.loopStartBeat;
         this.playStartCtxTime = this.ctx.currentTime + 0.01;
-        this.lastScheduledBeat = proj.loopStartBeat - 0.0001;
+        this.lastScheduledBeat = proj.loopStartBeat;
         this.emitPlayhead(proj.loopStartBeat);
       } else {
         this.emitPlayhead(currentBeat);
@@ -820,8 +856,9 @@ class AudioEngineImpl {
 
       let winStart = this.lastScheduledBeat;
       let winEnd = horizonBeat;
+      const recordingOrPreRoll = this.isRecording || this.isPreRolling;
 
-      if (useStudioStore.getState().transportMode === 'pattern' && !this.isRecording) {
+      if (useStudioStore.getState().transportMode === 'pattern' && !recordingOrPreRoll) {
         const dmTrack = this.getActiveDrumTrack(proj);
         const patBeats = (dmTrack?.drumMachine.stepCount || 16) * 0.25;
         if (winEnd >= patBeats) {
@@ -830,19 +867,19 @@ class AudioEngineImpl {
           this.playStartBeat = 0;
           this.playStartCtxTime =
             ctx.currentTime + beatsToSeconds(Math.max(0, patBeats - nowBeat), bpm);
-          winStart = -0.0001;
+          winStart = 0;
           winEnd = overflow;
           this.scheduleWindow(ctx, proj, winStart, winEnd);
           this.lastScheduledBeat = winEnd;
           return;
         }
-      } else if (proj.loopEnabled && !this.isRecording && winEnd >= proj.loopEndBeat) {
+      } else if (proj.loopEnabled && !recordingOrPreRoll && winEnd >= proj.loopEndBeat) {
         this.scheduleWindow(ctx, proj, winStart, proj.loopEndBeat);
         const overflow = winEnd - proj.loopEndBeat;
         this.playStartBeat = proj.loopStartBeat;
         this.playStartCtxTime =
           ctx.currentTime + beatsToSeconds(proj.loopEndBeat - nowBeat, bpm);
-        winStart = proj.loopStartBeat - 0.0001;
+        winStart = proj.loopStartBeat;
         winEnd = proj.loopStartBeat + overflow;
         this.scheduleWindow(ctx, proj, winStart, winEnd);
         this.lastScheduledBeat = winEnd;
@@ -872,16 +909,19 @@ class AudioEngineImpl {
     const bpm = proj.bpm;
     const hasSolo = proj.tracks.some((tr) => tr.solo);
 
-    // Metronome click
-    if (proj.metronomeEnabled) {
+    // Metronome click & negative-beat pre-roll cue clicks
+    if (proj.metronomeEnabled || (this.isPreRolling && fromBeat < 0)) {
       const bpb = getBeatsPerBar(proj.timeSignature);
-      const firstClick = Math.floor(fromBeat) + 1;
-      const startClick = fromBeat < 0 ? 0 : firstClick;
-      for (let b = startClick; b < toBeat; b += 1) {
-        if (b < 0 || b <= fromBeat) continue;
+      const firstClick = Math.ceil(fromBeat);
+      for (let b = firstClick; b < toBeat; b += 1) {
+        if (b < fromBeat) continue;
+        if (b < 0 && !this.isPreRolling) continue;
+        if (b >= 0 && !proj.metronomeEnabled) continue;
         const t = this.beatToCtxTime(b, bpm);
-        const isDownbeat = Math.abs(b % bpb) < 0.001;
-        this.playMetronomeClick(ctx, t, isDownbeat, proj.metronomeVolume);
+        const mod = ((b % bpb) + bpb) % bpb;
+        const isDownbeat = mod < 0.001 || Math.abs(mod - bpb) < 0.001;
+        const vol = b < 0 ? Math.max(0.42, proj.metronomeVolume) : proj.metronomeVolume;
+        this.playMetronomeClick(ctx, t, isDownbeat, vol);
       }
     }
 
@@ -908,9 +948,9 @@ class AudioEngineImpl {
       }
 
       if (!audible) continue;
-      if (this.isRecording && this.recTrackIds.includes(track.id)) continue;
+      if (this.isTrackMutedForRecord(track.id)) continue;
 
-      if (useStudioStore.getState().transportMode === 'pattern' && !this.isRecording) {
+      if (useStudioStore.getState().transportMode === 'pattern' && !(this.isRecording || this.isPreRolling)) {
         const dmTrack = this.getActiveDrumTrack(proj);
         if (dmTrack && track.id === dmTrack.id) {
           const patBeats = (dmTrack.drumMachine.stepCount || 16) * 0.25;
@@ -969,47 +1009,48 @@ class AudioEngineImpl {
       for (let cyc = 0; cyc < numCycles; cyc++) {
         const segStart = clipStart + cyc * cycleBeats;
         const segEnd = Math.min(clipEnd, segStart + cycleBeats);
-        if (segStart <= fromBeat && !(fromBeat < 0 && segStart === 0)) {
+        if (segStart >= fromBeat && segStart < toBeat) {
+          const segDurSec = beatsToSeconds(segEnd - segStart, bpm);
+          this.triggerAudioSegment(
+            ctx,
+            dest,
+            buffer,
+            clip,
+            toTime(segStart),
+            clip.offsetSec,
+            segDurSec,
+            cyc === 0,
+            cyc === numCycles - 1,
+            isOffline
+          );
+        } else if (
+          !isOffline &&
+          Math.abs(fromBeat - this.playStartBeat) < 1e-6 &&
+          segStart < this.playStartBeat &&
+          segEnd > this.playStartBeat
+        ) {
           // If playback began inside this segment, trigger partial offset once
-          if (Math.abs(fromBeat - (this.playStartBeat - 0.0001)) < 0.001 && segStart < this.playStartBeat && segEnd > this.playStartBeat && !isOffline) {
-            const localOffsetSec = beatsToSeconds(this.playStartBeat - segStart, bpm);
-            const remainSec = beatsToSeconds(segEnd - this.playStartBeat, bpm);
-            this.triggerAudioSegment(
-              ctx,
-              dest,
-              buffer,
-              clip,
-              toTime(this.playStartBeat),
-              clip.offsetSec + localOffsetSec,
-              remainSec,
-              cyc === 0 && localOffsetSec === 0,
-              cyc === numCycles - 1,
-              isOffline
-            );
-          }
-          continue;
+          const localOffsetSec = beatsToSeconds(this.playStartBeat - segStart, bpm);
+          const remainSec = beatsToSeconds(segEnd - this.playStartBeat, bpm);
+          this.triggerAudioSegment(
+            ctx,
+            dest,
+            buffer,
+            clip,
+            toTime(this.playStartBeat),
+            clip.offsetSec + localOffsetSec,
+            remainSec,
+            cyc === 0 && localOffsetSec === 0,
+            cyc === numCycles - 1,
+            isOffline
+          );
         }
-        if (segStart >= toBeat) break;
-        const segDurSec = beatsToSeconds(segEnd - segStart, bpm);
-        this.triggerAudioSegment(
-          ctx,
-          dest,
-          buffer,
-          clip,
-          toTime(segStart),
-          clip.offsetSec,
-          segDurSec,
-          cyc === 0,
-          cyc === numCycles - 1,
-          isOffline
-        );
       }
     } else if (clip.type === 'midi' && clip.notes) {
       for (const note of clip.notes) {
         const absStart = clipStart + note.startBeat;
         if (absStart >= clipEnd) continue;
-        const isFirst = absStart === 0 && fromBeat < 0;
-        if (!(isFirst || (absStart > fromBeat && absStart <= toBeat))) continue;
+        if (!(absStart >= fromBeat && absStart < toBeat)) continue;
         const effDurBeats = Math.min(note.durationBeats, clipEnd - absStart);
         const startTime = toTime(absStart);
         const durSec = beatsToSeconds(Math.max(0.05, effDurBeats), bpm);
@@ -1045,8 +1086,7 @@ class AudioEngineImpl {
       const swingNorm = clamp((track.drumMachine.swing ?? 0) / 100, 0, 0.75);
       const firstStepBeat = Math.max(clipStart, Math.floor(Math.max(0, fromBeat) / stepBeats) * stepBeats);
       for (let b = firstStepBeat; b < Math.min(clipEnd, toBeat); b += stepBeats) {
-        const isFirst = b === 0 && fromBeat < 0;
-        if (!(isFirst || (b > fromBeat && b <= toBeat))) continue;
+        if (!(b >= fromBeat && b < toBeat)) continue;
         const stepIdx = Math.floor(((b - clipStart) / stepBeats) + 0.0001) % numSteps;
         const swingOffsetBeats = stepIdx % 2 === 1 ? stepBeats * swingNorm * 0.48 : 0;
         const t = toTime(b + swingOffsetBeats);
@@ -1247,12 +1287,45 @@ class AudioEngineImpl {
     return this.micStream;
   }
 
-  getRecordingState(): { isRecording: boolean; startBeat: number; trackIds: string[] } {
+  getRecordingState(): {
+    isRecording: boolean;
+    isPreRolling: boolean;
+    startBeat: number;
+    punchBeat: number;
+    trackIds: string[];
+  } {
     return {
       isRecording: this.isRecording,
+      isPreRolling: this.isPreRolling,
       startBeat: this.recStartBeat,
+      punchBeat: this.preRollPunchBeat,
       trackIds: this.recTrackIds,
     };
+  }
+
+  cancelPreRoll(silent = false): void {
+    if (!this.isPreRolling) return;
+    this.isPreRolling = false;
+    if (this.ctx && this.recorderNode) {
+      const recParam = this.recorderNode.parameters.get('recording');
+      recParam?.cancelScheduledValues(this.ctx.currentTime);
+      recParam?.setValueAtTime(0, this.ctx.currentTime);
+    }
+    this.recChunksL = [];
+    this.recChunksR = [];
+    this.recTotalSamples = 0;
+    this.recTrackIds = [];
+    this.stopScheduledOnly();
+    this.isPlaying = false;
+    const restoreBeat = Math.max(0, this.preRollPunchBeat);
+    const store = useStudioStore.getState();
+    store.setPreRollState(false, 0, restoreBeat);
+    store.setIsPlaying(false);
+    store.setPlayheadBeat(restoreBeat);
+    this.emitPlayhead(restoreBeat);
+    if (!silent) {
+      store.addToast('Pre-roll de grabación cancelado', 'info');
+    }
   }
 
   async toggleRecord(): Promise<void> {
@@ -1261,6 +1334,10 @@ class AudioEngineImpl {
       this.countInTimer = null;
       useStudioStore.getState().setCountInRemaining(0);
       useStudioStore.getState().addToast('Cuenta regresiva cancelada', 'info');
+      return;
+    }
+    if (this.isPreRolling) {
+      this.cancelPreRoll();
       return;
     }
     if (this.isRecording) {
@@ -1296,20 +1373,60 @@ class AudioEngineImpl {
     if (!stream || !this.ctx || !this.micSource) return;
 
     const ctx = this.ctx;
-    const countInBars = store.project.countInBars;
-    const bpb = getBeatsPerBar(store.project.timeSignature);
+    const freshStore = useStudioStore.getState();
+    if (freshStore.transportMode === 'pattern') {
+      freshStore.setTransportMode('song');
+    }
+
+    const punchInBeat = Math.max(
+      0,
+      this.isPlaying ? this.getCurrentBeat() : freshStore.playheadBeat
+    );
+    const preRollSec = freshStore.recordingPreRollSec;
+
+    if (preRollSec > 0) {
+      const preRollBeats = secondsToBeats(preRollSec, freshStore.project.bpm);
+      const preRollStartBeat = punchInBeat - preRollBeats;
+
+      this.recChunksL = [];
+      this.recChunksR = [];
+      this.recTotalSamples = 0;
+      this.recTrackIds = [targetTrack.id];
+      this.recStartBeat = punchInBeat;
+      this.preRollPunchBeat = punchInBeat;
+      this.isPreRolling = true;
+      this.isRecording = false;
+      this.stopScheduledForTracks([targetTrack.id]);
+
+      freshStore.setPreRollState(true, preRollSec, punchInBeat);
+      await this.play(preRollStartBeat);
+
+      const punchCtxTime = this.beatToCtxTime(punchInBeat, freshStore.project.bpm);
+      this.recAnchorCtxTime = punchCtxTime;
+      this.recArmedCtxTime = punchCtxTime;
+      this.prepareRecorderNodes(ctx, punchCtxTime);
+
+      freshStore.addToast(
+        `Pre-roll ${preRollSec}s: escuchando guía antes de grabar en "${targetTrack.name}"...`,
+        'info'
+      );
+      return;
+    }
+
+    const countInBars = freshStore.project.countInBars;
+    const bpb = getBeatsPerBar(freshStore.project.timeSignature);
 
     if (countInBars > 0) {
       const totalCountBeats = countInBars * bpb;
-      const beatMs = (60 / store.project.bpm) * 1000;
+      const beatMs = (60 / freshStore.project.bpm) * 1000;
       let remaining = totalCountBeats;
       this.lastCountInBeat = remaining;
-      store.setCountInRemaining(remaining);
+      freshStore.setCountInRemaining(remaining);
       this.playMetronomeClick(
         ctx,
         ctx.currentTime + 0.01,
         true,
-        Math.max(0.45, store.project.metronomeVolume)
+        Math.max(0.45, freshStore.project.metronomeVolume)
       );
 
       this.countInTimer = window.setInterval(() => {
@@ -1335,6 +1452,70 @@ class AudioEngineImpl {
       void this.lastCountInBeat;
     } else {
       await this.beginActualRecording([targetTrack.id]);
+    }
+  }
+
+  private prepareRecorderNodes(ctx: AudioContext, armCtxTime: number): void {
+    if (!this.micSource) return;
+    if (!this.recorderSilentGain) {
+      this.recorderSilentGain = ctx.createGain();
+      this.recorderSilentGain.gain.value = 0;
+      this.recorderSilentGain.connect(ctx.destination);
+    }
+
+    let usingWorklet = false;
+    if (this.workletsReady) {
+      try {
+        if (!this.recorderNode) {
+          this.recorderNode = new AudioWorkletNode(ctx, 'recorder-processor', {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            outputChannelCount: [2],
+          });
+          this.recorderNode.port.onmessage = (e) => {
+            if (e.data?.type === 'chunk') {
+              const l = e.data.left as Float32Array;
+              const r = e.data.right as Float32Array;
+              this.recChunksL.push(l);
+              this.recChunksR.push(r);
+              this.recTotalSamples += l.length;
+            }
+          };
+          this.micSource.connect(this.recorderNode);
+          this.recorderNode.connect(this.recorderSilentGain);
+        }
+        const recParam = this.recorderNode.parameters.get('recording');
+        recParam?.cancelScheduledValues(ctx.currentTime);
+        if (armCtxTime > ctx.currentTime + 0.005) {
+          recParam?.setValueAtTime(0, ctx.currentTime);
+          recParam?.setValueAtTime(1, armCtxTime);
+        } else {
+          recParam?.setValueAtTime(1, ctx.currentTime);
+        }
+        usingWorklet = true;
+      } catch (err) {
+        console.warn('AudioWorklet recorder falló, usando ScriptProcessorNode fallback:', err);
+        this.recorderNode = null;
+      }
+    }
+
+    if (!usingWorklet) {
+      if (!this.scriptRecorder) {
+        const proc = ctx.createScriptProcessor(4096, 2, 2);
+        proc.onaudioprocess = (ev) => {
+          const activeNow =
+            this.isRecording || (this.isPreRolling && ctx.currentTime >= this.recArmedCtxTime);
+          if (!activeNow) return;
+          const inL = ev.inputBuffer.getChannelData(0);
+          const inR = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : inL;
+          this.recChunksL.push(new Float32Array(inL));
+          this.recChunksR.push(new Float32Array(inR));
+          this.recTotalSamples += inL.length;
+        };
+        this.micSource.connect(proc);
+        proc.connect(this.recorderSilentGain);
+        this.scriptRecorder = proc;
+      }
     }
   }
 
@@ -1393,12 +1574,13 @@ class AudioEngineImpl {
     this.recChunksR = [];
     this.recTotalSamples = 0;
     this.recTrackIds = trackIds;
+    this.isRecording = true;
     this.stopScheduledForTracks(trackIds);
 
     if (this.isPlaying) {
-      this.recStartBeat = this.getCurrentBeat();
+      this.recStartBeat = Math.max(0, this.getCurrentBeat());
     } else {
-      this.recStartBeat = store.playheadBeat;
+      this.recStartBeat = Math.max(0, store.playheadBeat);
       await this.play(this.recStartBeat);
     }
 
@@ -1407,61 +1589,10 @@ class AudioEngineImpl {
     this.recAnchorCtxTime = beatStartCtxTime;
     this.recArmedCtxTime = armTime;
 
-    if (!this.recorderSilentGain) {
-      this.recorderSilentGain = ctx.createGain();
-      this.recorderSilentGain.gain.value = 0;
-      this.recorderSilentGain.connect(ctx.destination);
-    }
+    this.prepareRecorderNodes(ctx, armTime);
 
-    let usingWorklet = false;
-    if (this.workletsReady) {
-      try {
-        if (!this.recorderNode) {
-          this.recorderNode = new AudioWorkletNode(ctx, 'recorder-processor', {
-            numberOfInputs: 1,
-            numberOfOutputs: 1,
-            outputChannelCount: [2],
-          });
-          this.recorderNode.port.onmessage = (e) => {
-            if (e.data?.type === 'chunk') {
-              const l = e.data.left as Float32Array;
-              const r = e.data.right as Float32Array;
-              this.recChunksL.push(l);
-              this.recChunksR.push(r);
-              this.recTotalSamples += l.length;
-            }
-          };
-          this.micSource.connect(this.recorderNode);
-          this.recorderNode.connect(this.recorderSilentGain);
-        }
-        this.recorderNode.parameters.get('recording')?.setValueAtTime(1, armTime);
-        usingWorklet = true;
-      } catch (err) {
-        console.warn('AudioWorklet recorder falló, usando ScriptProcessorNode fallback:', err);
-        this.recorderNode = null;
-      }
-    }
-
-    if (!usingWorklet) {
-      if (!this.scriptRecorder) {
-        const proc = ctx.createScriptProcessor(4096, 2, 2);
-        proc.onaudioprocess = (ev) => {
-          if (!this.isRecording) return;
-          const inL = ev.inputBuffer.getChannelData(0);
-          const inR = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : inL;
-          this.recChunksL.push(new Float32Array(inL));
-          this.recChunksR.push(new Float32Array(inR));
-          this.recTotalSamples += inL.length;
-        };
-        this.micSource.connect(proc);
-        proc.connect(this.recorderSilentGain);
-        this.scriptRecorder = proc;
-      }
-    }
-
-    this.isRecording = true;
     store.setIsRecording(true);
-    store.addToast('Grabando (sobrescribe lo de abajo)...', 'info');
+    store.addToast('Grabando (sobrescribe solo esta pista)...', 'info');
   }
 
   stopRecording(): void {
@@ -1836,7 +1967,7 @@ class AudioEngineImpl {
 
       const clips = proj.clips.filter((c) => c.trackId === track.id);
       for (const clip of clips) {
-        this.scheduleClipInWindow(offline, proj, track, inputGain, clip, -0.001, endBeat, true);
+        this.scheduleClipInWindow(offline, proj, track, inputGain, clip, 0, endBeat, true);
       }
     }
 

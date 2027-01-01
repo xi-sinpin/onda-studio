@@ -427,7 +427,7 @@ function App() {
       {/* Toast Notifications (automatically move to bottom-right when a modal is open so they never cover close buttons) */}
       <div
         className={`fixed right-4 flex flex-col items-end gap-2 pointer-events-none ${
-          anyModalOpen ? 'bottom-4 z-[90]' : 'top-[88px] z-[70]'
+          anyModalOpen ? 'bottom-4 z-[90]' : 'top-[102px] z-[70]'
         }`}
       >
         {toasts.map((t) => (

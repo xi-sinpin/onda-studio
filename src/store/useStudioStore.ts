@@ -39,6 +39,30 @@ import { INSTRUMENT_PRESETS } from '../audio/instruments/SynthEngine';
 const MAX_HISTORY = 50;
 const LATENCY_STORAGE_KEY = 'onda_studio_latency_ms';
 const LOW_LATENCY_MON_STORAGE_KEY = 'onda_studio_low_latency_mon';
+const PREROLL_SEC_STORAGE_KEY = 'onda_preroll_sec_v1';
+const MUTE_REC_TRACK_STORAGE_KEY = 'onda_mute_rec_track_v1';
+
+function loadStoredPreRollSec(): number {
+  try {
+    const raw = window.localStorage.getItem(PREROLL_SEC_STORAGE_KEY);
+    if (raw === null) return 5;
+    const parsed = Number(raw);
+    if (parsed === 0 || parsed === 2 || parsed === 3 || parsed === 5) return parsed;
+    return Number.isFinite(parsed) ? clamp(Math.round(parsed), 0, 10) : 5;
+  } catch {
+    return 5;
+  }
+}
+
+function loadStoredMuteRecTrack(): boolean {
+  try {
+    const raw = window.localStorage.getItem(MUTE_REC_TRACK_STORAGE_KEY);
+    if (raw === null) return true;
+    return raw !== 'false';
+  } catch {
+    return true;
+  }
+}
 
 function loadStoredLatencyMs(): number {
   try {
@@ -186,9 +210,14 @@ export interface StudioStore {
   countInRemaining: number; // 0 = inactive
   playheadBeat: number;
 
-  // Latency compensation
+  // Latency compensation & recording pre-roll
   recordingLatencyMs: number;
   lowLatencyMonitor: boolean;
+  recordingPreRollSec: number;
+  isPreRolling: boolean;
+  preRollRemainingSec: number;
+  preRollPunchBeat: number;
+  muteRecordedTrackWhileRecording: boolean;
 
   // Beat analysis auto-sync banner & visual flash timestamp
   lastAutoSyncAt: number;
@@ -213,6 +242,7 @@ export interface StudioStore {
   // Project / Transport setters
   loadProjectData: (project: ProjectData) => void;
   resetNewProject: () => void;
+  resetEmptyProject: () => void;
   setProjectName: (name: string) => void;
   setBpm: (bpm: number) => void;
   applyBeatAnalysis: (
@@ -251,6 +281,9 @@ export interface StudioStore {
   setPlayheadBeat: (beat: number) => void;
   setRecordingLatencyMs: (ms: number) => void;
   setLowLatencyMonitor: (enabled: boolean) => void;
+  setRecordingPreRollSec: (sec: number) => void;
+  setPreRollState: (active: boolean, remainingSec?: number, punchBeat?: number) => void;
+  setMuteRecordedTrackWhileRecording: (enabled: boolean) => void;
 
   // Modals
   setModal: (
@@ -367,6 +400,11 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
 
   recordingLatencyMs: loadStoredLatencyMs(),
   lowLatencyMonitor: loadStoredLowLatencyMon(),
+  recordingPreRollSec: loadStoredPreRollSec(),
+  isPreRolling: false,
+  preRollRemainingSec: 0,
+  preRollPunchBeat: 0,
+  muteRecordedTrackWhileRecording: loadStoredMuteRecTrack(),
 
   lastAutoSyncAt: 0,
   beatAnalysisBanner: null,
@@ -446,6 +484,24 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     const proj = createInitialProject();
     proj.name = 'Proyecto Sin Título';
     get().loadProjectData(proj);
+  },
+
+  resetEmptyProject: () => {
+    get().pushHistory();
+    const proj = createInitialProject();
+    proj.name = 'Proyecto Sin Título';
+    set({
+      project: proj,
+      selectedTrackId: null,
+      selectedClipId: null,
+      playheadBeat: 0,
+      isPlaying: false,
+      isRecording: false,
+      isPreRolling: false,
+      preRollRemainingSec: 0,
+      preRollPunchBeat: 0,
+      beatAnalysisBanner: null,
+    });
   },
 
   setProjectName: (name) =>
@@ -624,6 +680,32 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       // ignore storage quota / privacy errors
     }
     set({ lowLatencyMonitor: enabled });
+  },
+
+  setRecordingPreRollSec: (sec) => {
+    const clamped = clamp(Math.round(sec), 0, 10);
+    try {
+      window.localStorage.setItem(PREROLL_SEC_STORAGE_KEY, String(clamped));
+    } catch {
+      // ignore storage quota / privacy errors
+    }
+    set({ recordingPreRollSec: clamped });
+  },
+
+  setPreRollState: (active, remainingSec = 0, punchBeat) =>
+    set((s) => ({
+      isPreRolling: active,
+      preRollRemainingSec: active ? Math.max(0, remainingSec) : 0,
+      preRollPunchBeat: punchBeat !== undefined ? Math.max(0, punchBeat) : s.preRollPunchBeat,
+    })),
+
+  setMuteRecordedTrackWhileRecording: (enabled) => {
+    try {
+      window.localStorage.setItem(MUTE_REC_TRACK_STORAGE_KEY, String(enabled));
+    } catch {
+      // ignore storage quota / privacy errors
+    }
+    set({ muteRecordedTrackWhileRecording: enabled });
   },
 
   setModal: (modal, open) => {

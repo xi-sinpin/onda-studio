@@ -47,7 +47,7 @@ const CORE_TABS: DockTabItem[] = [
   {
     id: 'channel-rack',
     label: 'Channel Rack',
-    icon: <Drum size={12} />,
+    icon: <Drum size={11.5} />,
     color: '#ff7a1a',
     shortcut: 'F6',
     hint: 'Channel Rack: secuenciador por pasos y patrones A–H (F6)',
@@ -55,7 +55,7 @@ const CORE_TABS: DockTabItem[] = [
   {
     id: 'editor',
     label: 'Piano Roll',
-    icon: <Music size={12} />,
+    icon: <Music size={11.5} />,
     color: '#65cea0',
     shortcut: 'F7',
     hint: 'Piano Roll MIDI y editor de clips de audio (F7)',
@@ -63,15 +63,15 @@ const CORE_TABS: DockTabItem[] = [
   {
     id: 'mixer',
     label: 'Mezclador',
-    icon: <SlidersHorizontal size={12} />,
+    icon: <SlidersHorizontal size={11.5} />,
     color: '#7ce838',
     shortcut: 'F9',
     hint: 'Mezclador multipista con Master e Inspector FX (F9)',
   },
   {
     id: 'fx',
-    label: 'Rack FX',
-    icon: <Sliders size={12} />,
+    label: 'Slots FX',
+    icon: <Sliders size={11.5} />,
     color: '#ffb020',
     hint: 'Pedalera y cadena de 41 efectos DSP en tiempo real',
   },
@@ -81,7 +81,7 @@ const VOCAL_TABS: DockTabItem[] = [
   {
     id: 'vocal-fresh',
     label: 'Vocal Fresh',
-    icon: <Wand2 size={12} />,
+    icon: <Wand2 size={11.5} />,
     color: '#2dd4bf',
     badge: 'V3',
     hint: 'Vocal Fresh V3: mezcla vocal inteligente en 1 clic',
@@ -89,19 +89,28 @@ const VOCAL_TABS: DockTabItem[] = [
   {
     id: 'autopitch',
     label: 'PitchTune',
-    icon: <Sparkles size={12} />,
+    icon: <Sparkles size={11.5} />,
     color: '#c084fc',
     hint: 'PitchTune Pro: afinación vocal automática en tiempo real',
   },
 ];
 
-const SYNTH_TAB: DockTabItem = {
-  id: 'instrument',
-  label: 'Teclado',
-  icon: <Piano size={12} />,
-  color: '#60a5fa',
-  hint: 'Instrumento virtual y teclado MIDI interactivo',
-};
+const GENERATOR_TABS: DockTabItem[] = [
+  {
+    id: 'instrument',
+    label: 'Sintetizador',
+    icon: <Piano size={11.5} />,
+    color: '#60a5fa',
+    hint: 'Instrumento virtual y teclado MIDI interactivo',
+  },
+  {
+    id: 'sampler',
+    label: 'Sampler',
+    icon: <Grid3x3 size={11.5} />,
+    color: '#fb923c',
+    hint: 'Sampler 16 Pads estilo MPC, chop y disparo MIDI',
+  },
+];
 
 interface ExtraToolItem {
   id: DockTab;
@@ -113,14 +122,6 @@ interface ExtraToolItem {
 }
 
 const EXTRA_TOOLS: ExtraToolItem[] = [
-  {
-    id: 'sampler',
-    label: 'Sampler 16 Pads',
-    shortLabel: 'Sampler',
-    desc: 'Pads estilo MPC, chop y disparo MIDI',
-    icon: <Grid3x3 size={13} />,
-    color: '#fb923c',
-  },
   {
     id: 'samples',
     label: 'Librería CC0 (105)',
@@ -402,7 +403,7 @@ export const BottomDock: React.FC = () => {
   return (
     <section
       style={{
-        height: dockCollapsed ? 38 : dockMaximized ? 'calc(100vh - 52px)' : dockHeight,
+        height: dockCollapsed ? 38 : dockMaximized ? 'calc(100vh - 66px)' : dockHeight,
       }}
       className="bg-[#1b2027] border-t border-[#12151a] flex flex-col shrink-0 z-20 transition-[height] duration-100 shadow-[0_-4px_20px_rgba(0,0,0,0.42)]"
     >
@@ -418,36 +419,45 @@ export const BottomDock: React.FC = () => {
       )}
 
       {/* Hardware Workspace Bar */}
-      <div className="h-[38px] px-2.5 bg-gradient-to-b from-[#2a313c] via-[#222831] to-[#1a1f27] border-b border-[#101318] flex items-center justify-between gap-2 shrink-0 select-none">
+      <div className="h-[38px] px-2 bg-gradient-to-b from-[#2a313c] via-[#222831] to-[#1a1f27] border-b border-[#101318] flex items-center justify-between gap-1.5 shrink-0 select-none">
         {/* Left/Center: 3 Recessed Hardware Capsules */}
-        <div className="flex items-center gap-2 min-w-0">
-          {/* Capsule 1: Producción Principal */}
+        <div className="flex items-center gap-1.5 min-w-0">
+          {/* Capsule 1: Ventanas */}
           <div className="p-[3px] rounded-lg bg-[#13171d] border border-[#0c0f14] shadow-[inset_0_1px_3px_rgba(0,0,0,0.65)] flex items-center gap-0.5 shrink-0">
+            <span className="hidden 2xl:inline px-1.5 text-[8px] font-extrabold tracking-widest uppercase text-[#647083]">
+              Ventanas
+            </span>
             {CORE_TABS.map(renderTabPill)}
           </div>
 
-          {/* Capsule 2: Suite Vocal */}
+          {/* Capsule 2: Voz */}
           <div className="p-[3px] rounded-lg bg-[#13171d] border border-[#0c0f14] shadow-[inset_0_1px_3px_rgba(0,0,0,0.65)] flex items-center gap-0.5 shrink-0">
+            <span className="hidden 2xl:inline px-1.5 text-[8px] font-extrabold tracking-widest uppercase text-[#647083]">
+              Voz
+            </span>
             {VOCAL_TABS.map(renderTabPill)}
           </div>
 
-          {/* Capsule 3: Sintetizador & Herramientas */}
+          {/* Capsule 3: Generadores & Más */}
           <div className="p-[3px] rounded-lg bg-[#13171d] border border-[#0c0f14] shadow-[inset_0_1px_3px_rgba(0,0,0,0.65)] flex items-center gap-0.5 shrink-0">
-            {renderTabPill(SYNTH_TAB)}
+            <span className="hidden 2xl:inline px-1.5 text-[8px] font-extrabold tracking-widest uppercase text-[#647083]">
+              Gen
+            </span>
+            {GENERATOR_TABS.map(renderTabPill)}
 
-            {/* Herramientas Dropdown Trigger & Popover */}
+            {/* Más Dropdown Trigger & Popover */}
             <div ref={menuRef} className="relative">
               <button
                 type="button"
                 onClick={() => setToolsMenuOpen((v) => !v)}
                 onMouseEnter={() =>
-                  setHintText('Más herramientas: Sampler 16 Pads, Librería CC0, Letras y Afinador')
+                  setHintText('Más utilidades: Librería CC0, Bloc de Letras y Afinador Cromático')
                 }
                 aria-expanded={toolsMenuOpen}
                 className={
                   activeExtraTool && !dockCollapsed
-                    ? 'h-[28px] px-2.5 rounded-[5px] bg-gradient-to-b from-[#36404e] to-[#252c37] text-white border border-[#4b576b]/85 shadow-[0_1px_4px_rgba(0,0,0,0.55)] flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap transition-all'
-                    : `h-[28px] px-2 rounded-[5px] border flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap transition-all ${
+                    ? 'h-[28px] px-2 rounded-[5px] bg-gradient-to-b from-[#36404e] to-[#252c37] text-white border border-[#4b576b]/85 shadow-[0_1px_4px_rgba(0,0,0,0.55)] flex items-center gap-1 text-[10.5px] font-bold whitespace-nowrap transition-all'
+                    : `h-[28px] px-2 rounded-[5px] border flex items-center gap-1 text-[10.5px] font-semibold whitespace-nowrap transition-all ${
                         toolsMenuOpen
                           ? 'text-white bg-[#222934] border-[#3d4758]'
                           : 'text-[#96a1b3] hover:text-white hover:bg-[#222934]/80 border-transparent'
@@ -475,13 +485,13 @@ export const BottomDock: React.FC = () => {
                       : undefined
                   }
                 >
-                  {activeExtraTool && !dockCollapsed ? activeExtraTool.icon : <Wrench size={12} />}
+                  {activeExtraTool && !dockCollapsed ? activeExtraTool.icon : <Wrench size={11.5} />}
                 </span>
                 <span>
-                  {activeExtraTool && !dockCollapsed ? activeExtraTool.shortLabel : 'Herramientas'}
+                  {activeExtraTool && !dockCollapsed ? activeExtraTool.shortLabel : 'Más'}
                 </span>
                 <ChevronDown
-                  size={12}
+                  size={11}
                   className={`shrink-0 transition-transform ${
                     toolsMenuOpen ? 'rotate-180 text-white' : 'text-[#7f8a9c]'
                   }`}

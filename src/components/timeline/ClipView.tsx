@@ -12,6 +12,7 @@ interface ClipViewProps {
   zoomX: number;
   trackHeight: number;
   selected: boolean;
+  suppressedForRecord?: boolean;
 }
 
 const ClipViewInner: React.FC<ClipViewProps> = ({
@@ -20,6 +21,7 @@ const ClipViewInner: React.FC<ClipViewProps> = ({
   zoomX,
   trackHeight,
   selected,
+  suppressedForRecord = false,
 }) => {
   const bpm = useStudioStore((s) => s.project.bpm);
   const snapEnabled = useStudioStore((s) => s.snapEnabled);
@@ -321,15 +323,17 @@ const ClipViewInner: React.FC<ClipViewProps> = ({
         borderColor: selected ? '#ffd0a6' : `${track.color}99`,
         background: `linear-gradient(180deg, ${track.color}30 0%, ${track.color}18 100%)`,
       }}
-      className={`absolute rounded-[5px] border overflow-hidden group select-none will-change-transform ${
+      className={`absolute rounded-[5px] border overflow-hidden group select-none will-change-transform transition-[opacity,filter] ${
         toolMode === 'slice' ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
+      } ${
+        suppressedForRecord ? 'opacity-35 saturate-0' : ''
       } ${
         selected
           ? 'shadow-[0_0_0_1px_rgba(255,160,76,0.65),0_6px_16px_rgba(0,0,0,0.5)] z-10'
           : 'shadow-[0_2px_6px_rgba(0,0,0,0.38)] z-[5]'
       }`}
     >
-      {/* FL-style Header bar */}
+      {/* Header bar */}
       <div
         style={{
           background: `linear-gradient(180deg, ${track.color}EE 0%, ${track.color}BE 100%)`,
@@ -338,7 +342,12 @@ const ClipViewInner: React.FC<ClipViewProps> = ({
         className="h-[17px] px-1.5 pr-5 flex items-center gap-1.5 text-[9.5px] font-bold text-[#101318] leading-none"
       >
         <span className="truncate font-extrabold">{clip.name}</span>
-        {clip.detectedBpm && width >= 140 && (
+        {suppressedForRecord && width >= 110 && (
+          <span className="px-1 py-[1px] rounded bg-black/55 font-mono text-[8px] font-bold text-[#ffd27a] leading-none shrink-0">
+            Mudo al grabar
+          </span>
+        )}
+        {!suppressedForRecord && clip.detectedBpm && width >= 140 && (
           <span className="px-1 py-[1px] rounded bg-black/28 font-mono text-[8px] font-bold text-white leading-none shrink-0">
             {clip.detectedBpm}
             {clip.detectedKey &&

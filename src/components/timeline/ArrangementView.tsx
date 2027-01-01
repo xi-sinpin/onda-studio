@@ -82,6 +82,12 @@ export const ArrangementView: React.FC = () => {
   const setBeatAnalysisBanner = useStudioStore((s) => s.setBeatAnalysisBanner);
   const addToast = useStudioStore((s) => s.addToast);
   const isRecording = useStudioStore((s) => s.isRecording);
+  const isPreRolling = useStudioStore((s) => s.isPreRolling);
+  const preRollRemainingSec = useStudioStore((s) => s.preRollRemainingSec);
+  const preRollPunchBeat = useStudioStore((s) => s.preRollPunchBeat);
+  const muteRecordedTrackWhileRecording = useStudioStore(
+    (s) => s.muteRecordedTrackWhileRecording
+  );
 
   const [dragOverTrackId, setDragOverTrackId] = useState<string | null>(null);
   const [isDraggingEmpty, setIsDraggingEmpty] = useState(false);
@@ -125,7 +131,7 @@ export const ArrangementView: React.FC = () => {
   useEffect(() => {
     const move = (beat: number) => {
       if (playheadRef.current) {
-        playheadRef.current.style.transform = `translate3d(${beat * zoomX}px, 0, 0)`;
+        playheadRef.current.style.transform = `translate3d(${Math.max(0, beat) * zoomX}px, 0, 0)`;
       }
       if (followRef.current && useStudioStore.getState().isPlaying && timelineScrollRef.current) {
         const el = timelineScrollRef.current;
@@ -598,9 +604,12 @@ export const ArrangementView: React.FC = () => {
 
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[#181c22] relative min-w-0">
-      {/* Timeline Sub-Toolbar */}
-      <div className="h-[34px] bg-gradient-to-b from-[#2b313b] to-[#20252d] border-b border-[#12151a] px-2 flex items-center justify-between gap-1.5 shrink-0">
+      {/* Playlist Window Titlebar */}
+      <div className="h-[31px] bg-gradient-to-b from-[#2b313b] to-[#20252d] border-b border-[#12151a] px-2 flex items-center justify-between gap-1.5 shrink-0">
         <div className="flex items-center gap-1.5 min-w-0">
+          <span className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded bg-[#14181f] border border-[#303948] text-[9px] font-extrabold tracking-widest text-[#ffaa5c] shrink-0">
+            PLAYLIST
+          </span>
           {/* Segmented Mover / Pintar / Cortar control */}
           <div className="flex items-center p-0.5 rounded bg-[#151920] border border-[#0e1116] shrink-0">
             <button
@@ -770,11 +779,27 @@ export const ArrangementView: React.FC = () => {
                 >
                   <Trash2 size={11} /> Eliminar
                 </button>
-                <span className="hidden xl:inline text-[9.5px] text-[#6d6d7a] pl-0.5 whitespace-nowrap">
+                <span className="hidden 2xl:inline text-[9.5px] text-[#6d6d7a] pl-0.5 whitespace-nowrap">
                   Supr: borrar · ↑↓: cambiar
                 </span>
               </div>
             )
+          )}
+
+          {isPreRolling && (
+            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#ffb020]/18 border border-[#ffb020]/65 text-[10px] font-bold text-[#ffd27a] shrink-0 whitespace-nowrap animate-pulse">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#ffb020] shrink-0" />
+              <span>
+                PRE-ROLL ({preRollRemainingSec.toFixed(1)}s) · Pista armada silenciada
+              </span>
+              <button
+                type="button"
+                onClick={() => audioEngine.cancelPreRoll()}
+                className="ml-1 px-1.5 py-[1px] rounded bg-black/35 hover:bg-black/55 text-[9px] font-extrabold text-white border border-white/20"
+              >
+                Cancelar
+              </button>
+            </div>
           )}
         </div>
 
@@ -786,7 +811,7 @@ export const ArrangementView: React.FC = () => {
             className="daw-btn flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-medium text-[#d8d8e2] hover:text-white whitespace-nowrap shrink-0"
           >
             <Keyboard size={12} />
-            <span className="hidden xl:inline">Atajos</span>
+            <span className="hidden 2xl:inline">Atajos</span>
           </button>
 
           <label
@@ -796,6 +821,7 @@ export const ArrangementView: React.FC = () => {
             <Upload size={11} />
             <span className="hidden sm:inline">Importar</span>
             <input
+              id="onda-global-audio-import"
               type="file"
               accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a"
               onChange={handleManualImport}
@@ -961,6 +987,11 @@ export const ArrangementView: React.FC = () => {
                           zoomX={zoomX}
                           trackHeight={trackHeight}
                           selected={clip.id === selectedClipId}
+                          suppressedForRecord={
+                            (isPreRolling || isRecording) &&
+                            muteRecordedTrackWhileRecording &&
+                            track.armed
+                          }
                         />
                       ))}
                       {isRecording && audioEngine.getRecordingState().trackIds.includes(track.id) && (
@@ -1117,6 +1148,20 @@ export const ArrangementView: React.FC = () => {
                 </div>
               )}
             </div>
+
+            {/* Pre-roll Punch-In Marker */}
+            {isPreRolling && (
+              <div
+                style={{
+                  transform: `translate3d(${Math.max(0, preRollPunchBeat) * zoomX}px, 0, 0)`,
+                }}
+                className="absolute top-0 bottom-0 left-0 border-l-2 border-dashed border-[#ffb020] pointer-events-none z-[25]"
+              >
+                <div className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-[#ffb020] text-[#140a02] font-mono text-[9px] font-extrabold whitespace-nowrap shadow-[0_2px_10px_rgba(255,176,32,0.55)]">
+                  ● GRABACIÓN EN {preRollRemainingSec.toFixed(1)}s
+                </div>
+              </div>
+            )}
 
             {/* Playhead (direct DOM transform at 60fps) */}
             <div
