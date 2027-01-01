@@ -1,0 +1,76 @@
+name: Release Desktop Installers
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-24.04
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Linux & NSIS packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nsis squashfs-tools libfuse2t64
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build Web App & Desktop Installers (Windows + Linux)
+        run: npm run dist:desktop
+
+      - name: Verify compiled installer binaries
+        run: |
+          ls -lh \
+            release-artifacts/Onda-Studio-Setup-2.0.0.exe \
+            release-artifacts/Onda-Studio-2.0.0-win-portable.zip \
+            release-artifacts/onda-studio_2.0.0_amd64.deb \
+            release-artifacts/Onda-Studio-2.0.0.AppImage
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [[ "$TAG_NAME" != v* ]]; then
+            TAG_NAME="v2.0.0"
+          fi
+          NOTES="## Onda Studio v2.0.0 — Aplicación de Escritorio Oficial
+
+          - **Windows 10 / 11 (64-bit) — Instalador Setup (\`Onda-Studio-Setup-2.0.0.exe\`)**: asistente de instalación en español con accesos directos en Escritorio y Menú Inicio + desinstalador.
+          - **Windows 10 / 11 (64-bit) — Portable (\`Onda-Studio-2.0.0-win-portable.zip\`)**: descomprimir y ejecutar \`Onda Studio.exe\` sin instalar.
+          - **Ubuntu / Debian / Linux Mint (64-bit) — Paquete \`.deb\` (\`onda-studio_2.0.0_amd64.deb\`)**: \`sudo apt install ./onda-studio_2.0.0_amd64.deb\`.
+          - **Linux Universal (64-bit) — AppImage (\`Onda-Studio-2.0.0.AppImage\`)**: \`chmod +x Onda-Studio-2.0.0.AppImage && ./Onda-Studio-2.0.0.AppImage\`."
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" \
+              release-artifacts/Onda-Studio-Setup-2.0.0.exe \
+              release-artifacts/Onda-Studio-2.0.0-win-portable.zip \
+              release-artifacts/onda-studio_2.0.0_amd64.deb \
+              release-artifacts/Onda-Studio-2.0.0.AppImage \
+              --clobber
+          else
+            gh release create "$TAG_NAME" \
+              release-artifacts/Onda-Studio-Setup-2.0.0.exe \
+              release-artifacts/Onda-Studio-2.0.0-win-portable.zip \
+              release-artifacts/onda-studio_2.0.0_amd64.deb \
+              release-artifacts/Onda-Studio-2.0.0.AppImage \
+              --title "Onda Studio v2.0.0 — Instalador Desktop (Windows & Linux)" \
+              --notes "$NOTES"
+          fi
