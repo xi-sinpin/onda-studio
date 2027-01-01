@@ -452,12 +452,21 @@ class DynamicsProcessor extends AudioWorkletProcessor {
     this.gateOpen = true;
     this.grDb = 0;
 
-    // Lookahead buffer for limiter (~2ms)
-    this.lookaheadSamples = Math.max(32, Math.min(256, Math.floor(this.sr * 0.002)));
+    // Lookahead buffer for true brickwall limiter (~3.5ms) with monotonic min-deque
+    this.lookaheadSamples = Math.max(48, Math.min(256, Math.floor(this.sr * 0.0035)));
     this.laL = new Float32Array(this.lookaheadSamples);
     this.laR = new Float32Array(this.lookaheadSamples);
     this.laIdx = 0;
     this.limGain = 1;
+    this.dqSample = new Float64Array(512);
+    this.dqGain = new Float32Array(512);
+    this.dqMask = 511;
+    this.dqHead = 0;
+    this.dqTail = 0;
+    this.limSampleIdx = 0;
+    this.limHoldSamples = Math.floor(this.sr * 0.022);
+    this.limHoldCount = 0;
+    this.limSlow = 1;
 
     // State-variable bandpass for DeEsser detector & dynamic cut
     this.bpLowL = 0;
@@ -570,32 +579,70 @@ class DynamicsProcessor extends AudioWorkletProcessor {
         outL[i] = sL * (1 - mix) + wL * mix;
         if (outR) outR[i] = sR * (1 - mix) + wR * mix;
       } else if (mode === 3) {
-        // Brickwall Lookahead Limiter
+        // True Brickwall Lookahead Limiter (monotonic deque + 22ms hold + dual release + C1 knee)
         const inGainL = sL * makeupLin;
         const inGainR = sR * makeupLin;
+        const safeCeil = ceilingLin * 0.985;
         const pk = Math.max(Math.abs(inGainL), Math.abs(inGainR));
-        const desiredGain = pk > ceilingLin ? ceilingLin / pk : 1;
+        const reqGain = pk > safeCeil ? safeCeil / pk : 1.0;
 
-        if (desiredGain < this.limGain) {
-          // Fast attack during lookahead window
-          this.limGain = desiredGain;
-        } else {
-          this.limGain = relCoeff * this.limGain + (1 - relCoeff) * desiredGain;
+        // Evict entries older than lookahead window
+        while (
+          this.dqHead !== this.dqTail &&
+          this.limSampleIdx - this.dqSample[this.dqHead] >= this.lookaheadSamples
+        ) {
+          this.dqHead = (this.dqHead + 1) & this.dqMask;
         }
+        // Maintain ascending monotonic deque of required gains
+        while (this.dqHead !== this.dqTail) {
+          const backIdx = (this.dqTail - 1) & this.dqMask;
+          if (this.dqGain[backIdx] >= reqGain) {
+            this.dqTail = backIdx;
+          } else {
+            break;
+          }
+        }
+        this.dqSample[this.dqTail] = this.limSampleIdx;
+        this.dqGain[this.dqTail] = reqGain;
+        this.dqTail = (this.dqTail + 1) & this.dqMask;
+        const winMin = this.dqHead !== this.dqTail ? this.dqGain[this.dqHead] : 1.0;
 
         const delL = this.laL[this.laIdx];
         const delR = this.laR[this.laIdx];
         this.laL[this.laIdx] = inGainL;
         this.laR[this.laIdx] = inGainR;
         this.laIdx = (this.laIdx + 1) % this.lookaheadSamples;
+        this.limSampleIdx++;
 
-        const outLimL = clamp(delL * this.limGain, -ceilingLin, ceilingLin);
-        const outLimR = clamp(delR * this.limGain, -ceilingLin, ceilingLin);
+        const attAlpha = 1 - Math.exp(-5.2 / this.lookaheadSamples);
+        if (winMin < this.limGain) {
+          this.limGain += (winMin - this.limGain) * attAlpha;
+          this.limHoldCount = this.limHoldSamples;
+          this.limSlow = Math.min(this.limSlow, this.limGain);
+        } else if (this.limHoldCount > 0) {
+          this.limHoldCount--;
+        } else {
+          const slowCoeff = Math.exp(-1 / (0.36 * this.sr));
+          this.limSlow = slowCoeff * this.limSlow + (1 - slowCoeff) * winMin;
+          const fastNext = relCoeff * this.limGain + (1 - relCoeff) * winMin;
+          this.limGain = 0.72 * fastNext + 0.28 * Math.max(this.limSlow, this.limGain);
+        }
+
+        const margin = Math.max(1e-5, ceilingLin - safeCeil);
+        let yL = delL * this.limGain;
+        let yR = delR * this.limGain;
+        if (Math.abs(yL) > safeCeil) {
+          yL = (yL < 0 ? -1 : 1) * (safeCeil + margin * Math.tanh((Math.abs(yL) - safeCeil) / margin));
+        }
+        if (Math.abs(yR) > safeCeil) {
+          yR = (yR < 0 ? -1 : 1) * (safeCeil + margin * Math.tanh((Math.abs(yR) - safeCeil) / margin));
+        }
+
         const grDb = 20 * Math.log10(Math.max(1e-5, this.limGain));
         if (grDb < maxGr) maxGr = grDb;
 
-        outL[i] = outLimL;
-        if (outR) outR[i] = outLimR;
+        outL[i] = yL;
+        if (outR) outR[i] = yR;
       } else {
         // DeEsser (SVF bandpass extraction + dynamic attenuation around 5-8 kHz)
         const highL = sL - this.bpLowL - q * this.bpBandL;
@@ -689,12 +736,11 @@ class SaturatorProcessor extends AudioWorkletProcessor {
       let wR = sR;
 
       if (mode === 0) {
-        // Tape / Tube asymmetric saturation
-        const g = 1 + drive * 6.5;
-        wL = Math.tanh((sL + 0.06 * drive * sL * sL) * g) / Math.tanh(g * 0.9);
-        wR = Math.tanh((sR + 0.06 * drive * sR * sR) * g) / Math.tanh(g * 0.9);
-        wL *= 0.85;
-        wR *= 0.85;
+        // Tape / Tube gentle unity-compensated asymmetric warmth
+        const g = 1 + drive * 2.4;
+        const norm = 1 / (1 + drive * 1.72);
+        wL = Math.tanh((sL + 0.035 * drive * sL * sL) * g) * norm;
+        wR = Math.tanh((sR + 0.035 * drive * sR * sR) * g) * norm;
       } else if (mode === 1) {
         // Overdrive (soft diode clip + tone LP)
         const g = 1 + drive * 16;
@@ -955,9 +1001,251 @@ class TransientShaperProcessor extends AudioWorkletProcessor {
   }
 }
 
+// =========================================================================
+// 7. MASTERING PROCESSOR (Auto-Headroom, M/S, SSL Glue, Silk, Lookahead Limiter)
+// =========================================================================
+class MasteringProcessor extends AudioWorkletProcessor {
+  static get parameterDescriptors() {
+    return [
+      { name: 'inputTrimDb', defaultValue: 0, minValue: -12, maxValue: 12, automationRate: 'k-rate' },
+      { name: 'autoHeadroom', defaultValue: 1, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
+      { name: 'glueThresholdDb', defaultValue: -15, minValue: -30, maxValue: 0, automationRate: 'k-rate' },
+      { name: 'glueRatio', defaultValue: 1.6, minValue: 1, maxValue: 4, automationRate: 'k-rate' },
+      { name: 'warmth', defaultValue: 0.1, minValue: 0, maxValue: 0.5, automationRate: 'k-rate' },
+      { name: 'stereoWidth', defaultValue: 1.08, minValue: 0.5, maxValue: 1.5, automationRate: 'k-rate' },
+      { name: 'targetGainDb', defaultValue: 1.8, minValue: -6, maxValue: 8, automationRate: 'k-rate' },
+      { name: 'ceilingDb', defaultValue: -1.0, minValue: -6, maxValue: -0.1, automationRate: 'k-rate' },
+    ];
+  }
+
+  constructor() {
+    super();
+    this.sr = sampleRate;
+
+    // Smart Auto-Headroom RMS & trim rider
+    this.inRmsSq = 0.025;
+    this.autoTrimDb = 0;
+
+    // Bass-focus mono maker side 1-pole LP (115 Hz)
+    this.sideLp = 0;
+
+    // SSL-style glue compressor (110 Hz HPF sidechain)
+    this.scLpL = 0;
+    this.scLpR = 0;
+    this.compEnv = 0;
+
+    // Complementary high-band analog silk (> 140 Hz)
+    this.silkLpL = 0;
+    this.silkLpR = 0;
+
+    // True 3.5 ms monotonic-deque lookahead limiter
+    this.lookaheadSamples = Math.max(48, Math.min(256, Math.floor(this.sr * 0.0035)));
+    this.laL = new Float32Array(this.lookaheadSamples);
+    this.laR = new Float32Array(this.lookaheadSamples);
+    this.laIdx = 0;
+    this.dqSample = new Float64Array(512);
+    this.dqGain = new Float32Array(512);
+    this.dqMask = 511;
+    this.dqHead = 0;
+    this.dqTail = 0;
+    this.limSampleIdx = 0;
+    this.limGain = 1.0;
+    this.limSlow = 1.0;
+    this.limHoldSamples = Math.floor(this.sr * 0.024);
+    this.limHoldCount = 0;
+
+    // Telemetry (~18 Hz)
+    this.telemetryCounter = 0;
+    this.telemetryInterval = Math.max(1024, Math.floor(this.sr / 18));
+  }
+
+  process(inputs, outputs, parameters) {
+    const input = inputs[0];
+    const output = outputs[0];
+    if (!input || !input.length || !output || !output.length) return true;
+
+    const inL = input[0];
+    const inR = input.length > 1 ? input[1] : inL;
+    const outL = output[0];
+    const outR = output.length > 1 ? output[1] : null;
+    const len = inL.length;
+
+    const manualTrimDb = clamp(parameters.inputTrimDb[0], -12, 12);
+    const autoHeadroomOn = parameters.autoHeadroom[0] > 0.5;
+    const glueThreshDb = clamp(parameters.glueThresholdDb[0], -30, 0);
+    const glueRatio = clamp(parameters.glueRatio[0], 1, 4);
+    const warmth = clamp(parameters.warmth[0], 0, 0.5);
+    const stereoWidth = clamp(parameters.stereoWidth[0], 0.5, 1.5);
+    const targetGainDb = clamp(parameters.targetGainDb[0], -6, 8);
+    const ceilingLin = dbToLin(clamp(parameters.ceilingDb[0], -6, -0.1));
+    const safeCeil = ceilingLin * 0.985;
+    const margin = Math.max(1e-5, ceilingLin - safeCeil);
+
+    const rmsAlpha = 1 - Math.exp(-1 / (0.32 * this.sr));
+    const trimSlowAlpha = 1 - Math.exp(-1 / (0.18 * this.sr));
+    const trimFastAlpha = 1 - Math.exp(-1 / (0.025 * this.sr));
+
+    const sideAlpha = 1 - Math.exp((-2 * Math.PI * 115) / this.sr);
+    const scAlpha = 1 - Math.exp((-2 * Math.PI * 110) / this.sr);
+    const compAttCoeff = Math.exp(-1 / (0.025 * this.sr));
+    const compRelCoeff = Math.exp(-1 / (0.16 * this.sr));
+    const silkAlpha = 1 - Math.exp((-2 * Math.PI * 140) / this.sr);
+
+    const attAlpha = 1 - Math.exp(-5.2 / this.lookaheadSamples);
+    const limFastRel = Math.exp(-1 / (0.11 * this.sr));
+    const limSlowRel = Math.exp(-1 / (0.38 * this.sr));
+
+    let worstCompGr = 0;
+    let worstLimGr = 0;
+
+    for (let i = 0; i < len; i++) {
+      const rawL = inL[i];
+      const rawR = inR[i];
+      const rawSq = 0.5 * (rawL * rawL + rawR * rawR);
+
+      // 1. Input Trim + Smart Auto-Headroom Rider
+      let effTargetGainDb = targetGainDb;
+      if (autoHeadroomOn) {
+        this.inRmsSq += rmsAlpha * (rawSq - this.inRmsSq);
+        const inRmsDb = 10 * Math.log10(Math.max(1e-8, this.inRmsSq));
+        const excessDb = Math.max(0, inRmsDb - (-12.5));
+        const desiredTrimDb = -clamp(excessDb * 0.85, 0, 10);
+        const prePk = Math.max(Math.abs(rawL), Math.abs(rawR)) * dbToLin(manualTrimDb + this.autoTrimDb);
+        const alpha = prePk > 1.15 ? trimFastAlpha : trimSlowAlpha;
+        this.autoTrimDb += alpha * (desiredTrimDb - this.autoTrimDb);
+        effTargetGainDb = Math.max(0, targetGainDb - excessDb * 0.9);
+      } else {
+        this.autoTrimDb += trimSlowAlpha * (0 - this.autoTrimDb);
+      }
+
+      const trimLin = dbToLin(manualTrimDb + this.autoTrimDb);
+      let xL = rawL * trimLin;
+      let xR = rawR * trimLin;
+
+      // 2. Bass-Focus Mono Maker (<115 Hz) + Phase-Safe M/S Stereo Width
+      const mid = 0.5 * (xL + xR);
+      const side = 0.5 * (xL - xR);
+      this.sideLp += sideAlpha * (side - this.sideLp);
+      const sideOut = this.sideLp * 0.2 + (side - this.sideLp) * stereoWidth;
+      xL = mid + sideOut;
+      xR = mid - sideOut;
+
+      // 3. SSL-Style Glue Compressor (110 Hz HPF sidechain, max -3.5 dB GR)
+      this.scLpL += scAlpha * (xL - this.scLpL);
+      this.scLpR += scAlpha * (xR - this.scLpR);
+      const scPk = Math.max(Math.abs(xL - this.scLpL), Math.abs(xR - this.scLpR));
+      if (scPk > this.compEnv) {
+        this.compEnv = compAttCoeff * this.compEnv + (1 - compAttCoeff) * scPk;
+      } else {
+        this.compEnv = compRelCoeff * this.compEnv + (1 - compRelCoeff) * scPk;
+      }
+      const envDb = 20 * Math.log10(Math.max(1e-6, this.compEnv));
+      const knee = 6;
+      let grCompDb = 0;
+      if (envDb > glueThreshDb + knee * 0.5) {
+        grCompDb = (glueThreshDb - envDb) * (1 - 1 / glueRatio);
+      } else if (envDb > glueThreshDb - knee * 0.5) {
+        const x = envDb - (glueThreshDb - knee * 0.5);
+        grCompDb = -((1 - 1 / glueRatio) * x * x) / (2 * knee);
+      }
+      grCompDb = Math.max(-3.5, grCompDb);
+      if (grCompDb < worstCompGr) worstCompGr = grCompDb;
+      const compLin = dbToLin(grCompDb);
+      xL *= compLin;
+      xR *= compLin;
+
+      // 4. Complementary High-Band Analog Silk (>140 Hz only — exact phase/level identity)
+      this.silkLpL += silkAlpha * (xL - this.silkLpL);
+      this.silkLpR += silkAlpha * (xR - this.silkLpR);
+      if (warmth > 0.001) {
+        const hiL = xL - this.silkLpL;
+        const hiR = xR - this.silkLpR;
+        const k = warmth * 0.55;
+        const norm = 1 / (1 + k * 0.85);
+        const satL = Math.tanh(hiL * (1 + k)) * norm;
+        const satR = Math.tanh(hiR * (1 + k)) * norm;
+        xL = this.silkLpL + hiL * (1 - warmth) + satL * warmth;
+        xR = this.silkLpR + hiR * (1 - warmth) + satR * warmth;
+      }
+
+      // 5. Target loudness gain + True 3.5 ms Monotonic-Deque Lookahead Limiter
+      const outDrive = dbToLin(effTargetGainDb);
+      const inLimL = xL * outDrive;
+      const inLimR = xR * outDrive;
+      const pk = Math.max(Math.abs(inLimL), Math.abs(inLimR));
+      const reqGain = pk > safeCeil ? safeCeil / pk : 1.0;
+
+      while (
+        this.dqHead !== this.dqTail &&
+        this.limSampleIdx - this.dqSample[this.dqHead] >= this.lookaheadSamples
+      ) {
+        this.dqHead = (this.dqHead + 1) & this.dqMask;
+      }
+      while (this.dqHead !== this.dqTail) {
+        const backIdx = (this.dqTail - 1) & this.dqMask;
+        if (this.dqGain[backIdx] >= reqGain) {
+          this.dqTail = backIdx;
+        } else {
+          break;
+        }
+      }
+      this.dqSample[this.dqTail] = this.limSampleIdx;
+      this.dqGain[this.dqTail] = reqGain;
+      this.dqTail = (this.dqTail + 1) & this.dqMask;
+      const winMin = this.dqHead !== this.dqTail ? this.dqGain[this.dqHead] : 1.0;
+
+      const delL = this.laL[this.laIdx];
+      const delR = this.laR[this.laIdx];
+      this.laL[this.laIdx] = inLimL;
+      this.laR[this.laIdx] = inLimR;
+      this.laIdx = (this.laIdx + 1) % this.lookaheadSamples;
+      this.limSampleIdx++;
+
+      if (winMin < this.limGain) {
+        this.limGain += (winMin - this.limGain) * attAlpha;
+        this.limHoldCount = this.limHoldSamples;
+        this.limSlow = Math.min(this.limSlow, this.limGain);
+      } else if (this.limHoldCount > 0) {
+        this.limHoldCount--;
+      } else {
+        this.limSlow = limSlowRel * this.limSlow + (1 - limSlowRel) * winMin;
+        const fastNext = limFastRel * this.limGain + (1 - limFastRel) * winMin;
+        this.limGain = 0.72 * fastNext + 0.28 * Math.max(this.limSlow, this.limGain);
+      }
+
+      let yL = delL * this.limGain;
+      let yR = delR * this.limGain;
+      if (Math.abs(yL) > safeCeil) {
+        yL = (yL < 0 ? -1 : 1) * (safeCeil + margin * Math.tanh((Math.abs(yL) - safeCeil) / margin));
+      }
+      if (Math.abs(yR) > safeCeil) {
+        yR = (yR < 0 ? -1 : 1) * (safeCeil + margin * Math.tanh((Math.abs(yR) - safeCeil) / margin));
+      }
+
+      const limGrDb = 20 * Math.log10(Math.max(1e-5, this.limGain));
+      if (limGrDb < worstLimGr) worstLimGr = limGrDb;
+
+      outL[i] = yL;
+      if (outR) outR[i] = yR;
+    }
+
+    this.telemetryCounter += len;
+    if (this.telemetryCounter >= this.telemetryInterval) {
+      this.telemetryCounter = 0;
+      this.port.postMessage({
+        grDb: worstCompGr + worstLimGr,
+        autoTrimDb: this.autoTrimDb,
+      });
+    }
+
+    return true;
+  }
+}
+
 registerProcessor('pitchtune-processor', PitchTuneProcessor);
 registerProcessor('dynamics-processor', DynamicsProcessor);
 registerProcessor('saturator-processor', SaturatorProcessor);
 registerProcessor('pitch-shifter-processor', PitchShifterProcessor);
 registerProcessor('recorder-processor', RecorderProcessor);
 registerProcessor('transient-shaper-processor', TransientShaperProcessor);
+registerProcessor('mastering-processor', MasteringProcessor);

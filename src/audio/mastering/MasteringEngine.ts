@@ -2,66 +2,61 @@ import type { MasteringPreset, MasteringSettings, MasteringTelemetry } from '../
 import { clamp } from '../../utils/music';
 
 interface PresetCurve {
-  lowGain: number;
-  midGain: number;
-  highGain: number;
-  lowThresh: number;
-  midThresh: number;
-  highThresh: number;
-  satDrive: number;
+  lowShelfDb: number;
+  mudCutDb: number;
+  presenceDb: number;
+  airShelfDb: number;
+  glueThreshDb: number;
+  glueRatio: number;
+  warmth: number;
   stereoWidth: number;
-  makeupDb: number;
-  airBoost: number;
+  targetGainDb: number;
 }
 
 const MASTERING_CURVES: Record<MasteringPreset, PresetCurve> = {
   universal: {
-    lowGain: 1.5,
-    midGain: 0.4,
-    highGain: 1.6,
-    lowThresh: -18,
-    midThresh: -17,
-    highThresh: -19,
-    satDrive: 0.18,
-    stereoWidth: 1.2,
-    makeupDb: 2.8,
-    airBoost: 1.2,
+    lowShelfDb: 0.9,
+    mudCutDb: -0.8,
+    presenceDb: 0.6,
+    airShelfDb: 1.0,
+    glueThreshDb: -15,
+    glueRatio: 1.55,
+    warmth: 0.1,
+    stereoWidth: 1.08,
+    targetGainDb: 1.8,
   },
   fire: {
-    lowGain: 3.4,
-    midGain: 1.0,
-    highGain: 2.0,
-    lowThresh: -21,
-    midThresh: -19,
-    highThresh: -20,
-    satDrive: 0.34,
-    stereoWidth: 1.28,
-    makeupDb: 4.0,
-    airBoost: 1.5,
+    lowShelfDb: 1.6,
+    mudCutDb: -1.1,
+    presenceDb: 0.7,
+    airShelfDb: 1.1,
+    glueThreshDb: -16,
+    glueRatio: 1.75,
+    warmth: 0.14,
+    stereoWidth: 1.1,
+    targetGainDb: 2.2,
   },
   clarity: {
-    lowGain: 0.6,
-    midGain: 0.8,
-    highGain: 3.4,
-    lowThresh: -17,
-    midThresh: -18,
-    highThresh: -21,
-    satDrive: 0.12,
-    stereoWidth: 1.38,
-    makeupDb: 2.6,
-    airBoost: 2.8,
+    lowShelfDb: 0.4,
+    mudCutDb: -1.0,
+    presenceDb: 1.1,
+    airShelfDb: 1.8,
+    glueThreshDb: -15,
+    glueRatio: 1.5,
+    warmth: 0.06,
+    stereoWidth: 1.15,
+    targetGainDb: 1.6,
   },
   tape: {
-    lowGain: 2.2,
-    midGain: 0.6,
-    highGain: -0.6,
-    lowThresh: -19,
-    midThresh: -18,
-    highThresh: -18,
-    satDrive: 0.46,
-    stereoWidth: 1.12,
-    makeupDb: 3.1,
-    airBoost: 0.2,
+    lowShelfDb: 1.2,
+    mudCutDb: -0.6,
+    presenceDb: 0.4,
+    airShelfDb: -0.4,
+    glueThreshDb: -16,
+    glueRatio: 1.7,
+    warmth: 0.2,
+    stereoWidth: 1.05,
+    targetGainDb: 1.8,
   },
 };
 
@@ -88,144 +83,56 @@ export function createMasteringEngine(
   input.connect(dryGain);
   dryGain.connect(output);
 
-  // ---- 3-band multiband crossover (180 Hz, 4000 Hz) ----
-  const lowLP1 = ctx.createBiquadFilter();
-  lowLP1.type = 'lowpass';
-  lowLP1.frequency.value = 180;
-  lowLP1.Q.value = 0.707;
-  const lowLP2 = ctx.createBiquadFilter();
-  lowLP2.type = 'lowpass';
-  lowLP2.frequency.value = 180;
-  lowLP2.Q.value = 0.707;
+  // ---- Phase-coherent serial mastering EQ (zero crossover notches) ----
+  const subCutHp = ctx.createBiquadFilter();
+  subCutHp.type = 'highpass';
+  subCutHp.frequency.value = 27;
+  subCutHp.Q.value = 0.707;
 
-  const midHP = ctx.createBiquadFilter();
-  midHP.type = 'highpass';
-  midHP.frequency.value = 180;
-  midHP.Q.value = 0.707;
-  const midLP = ctx.createBiquadFilter();
-  midLP.type = 'lowpass';
-  midLP.frequency.value = 4000;
-  midLP.Q.value = 0.707;
+  const lowShelf = ctx.createBiquadFilter();
+  lowShelf.type = 'lowshelf';
+  lowShelf.frequency.value = 90;
 
-  const highHP1 = ctx.createBiquadFilter();
-  highHP1.type = 'highpass';
-  highHP1.frequency.value = 4000;
-  highHP1.Q.value = 0.707;
-  const highHP2 = ctx.createBiquadFilter();
-  highHP2.type = 'highpass';
-  highHP2.frequency.value = 4000;
-  highHP2.Q.value = 0.707;
+  const mudBell = ctx.createBiquadFilter();
+  mudBell.type = 'peaking';
+  mudBell.frequency.value = 255;
+  mudBell.Q.value = 1.15;
 
-  const lowComp = ctx.createDynamicsCompressor();
-  lowComp.ratio.value = 2.6;
-  lowComp.attack.value = 0.018;
-  lowComp.release.value = 0.16;
-  lowComp.knee.value = 6;
+  const presenceBell = ctx.createBiquadFilter();
+  presenceBell.type = 'peaking';
+  presenceBell.frequency.value = 3200;
+  presenceBell.Q.value = 0.85;
 
-  const midComp = ctx.createDynamicsCompressor();
-  midComp.ratio.value = 2.2;
-  midComp.attack.value = 0.012;
-  midComp.release.value = 0.12;
-  midComp.knee.value = 8;
-
-  const highComp = ctx.createDynamicsCompressor();
-  highComp.ratio.value = 2.5;
-  highComp.attack.value = 0.008;
-  highComp.release.value = 0.09;
-  highComp.knee.value = 6;
-
-  const lowGain = ctx.createGain();
-  const midGain = ctx.createGain();
-  const highGain = ctx.createGain();
-
-  const bandSum = ctx.createGain();
-
-  // Keep sub-bass (< 180 Hz) centered in mono for tight club/streaming translation
-  const lowMonoSplitter = ctx.createChannelSplitter(2);
-  const lowMonoSum = ctx.createGain();
-  lowMonoSum.gain.value = 0.5;
-  const lowMonoMerger = ctx.createChannelMerger(2);
-
-  input.connect(lowLP1);
-  lowLP1.connect(lowLP2);
-  lowLP2.connect(lowComp);
-  lowComp.connect(lowGain);
-  lowGain.connect(lowMonoSplitter);
-  lowMonoSplitter.connect(lowMonoSum, 0);
-  lowMonoSplitter.connect(lowMonoSum, 1);
-  lowMonoSum.connect(lowMonoMerger, 0, 0);
-  lowMonoSum.connect(lowMonoMerger, 0, 1);
-  lowMonoMerger.connect(bandSum);
-
-  input.connect(midHP);
-  midHP.connect(midLP);
-  midLP.connect(midComp);
-  midComp.connect(midGain);
-
-  input.connect(highHP1);
-  highHP1.connect(highHP2);
-  highHP2.connect(highComp);
-  highComp.connect(highGain);
-
-  // Mid/Side Stereo Widening for Mid + High bands
-  const msInput = ctx.createGain();
-  midGain.connect(msInput);
-  highGain.connect(msInput);
-
-  const msSplit = ctx.createChannelSplitter(2);
-  const midSum = ctx.createGain();
-  const sideDiff = ctx.createGain();
-  const invR = ctx.createGain();
-  invR.gain.value = -1;
-  const sideWidthGain = ctx.createGain();
-  const invSide = ctx.createGain();
-  invSide.gain.value = -1;
-  const msMerge = ctx.createChannelMerger(2);
-
-  msInput.connect(msSplit);
-  msSplit.connect(midSum, 0);
-  msSplit.connect(midSum, 1);
-  midSum.gain.value = 0.5;
-
-  msSplit.connect(sideDiff, 0);
-  msSplit.connect(invR, 1);
-  invR.connect(sideDiff);
-  sideDiff.gain.value = 0.5;
-  sideDiff.connect(sideWidthGain);
-  sideWidthGain.connect(invSide);
-
-  midSum.connect(msMerge, 0, 0);
-  sideWidthGain.connect(msMerge, 0, 0);
-  midSum.connect(msMerge, 0, 1);
-  invSide.connect(msMerge, 0, 1);
-  msMerge.connect(bandSum);
-
-  // Air shelf + Tape harmonic saturation + Brickwall limiter (-1 dBTP)
   const airShelf = ctx.createBiquadFilter();
   airShelf.type = 'highshelf';
-  airShelf.frequency.value = 10500;
+  airShelf.frequency.value = 11500;
 
-  const saturator = new AudioWorkletNode(ctx, 'saturator-processor', {
+  // ---- Dedicated MasteringProcessor AudioWorklet ----
+  // Auto-Headroom + Bass-Focus M/S + 110Hz HPF Sidechain Glue + High-Band Silk + 3.5ms Lookahead Limiter
+  const masterProc = new AudioWorkletNode(ctx, 'mastering-processor', {
     numberOfInputs: 1,
     numberOfOutputs: 1,
     outputChannelCount: [2],
   });
-  saturator.parameters.get('mode')?.setValueAtTime(0, ctx.currentTime);
-  saturator.parameters.get('mix')?.setValueAtTime(1, ctx.currentTime);
 
-  const limiter = new AudioWorkletNode(ctx, 'dynamics-processor', {
-    numberOfInputs: 1,
-    numberOfOutputs: 1,
-    outputChannelCount: [2],
-  });
-  limiter.parameters.get('mode')?.setValueAtTime(3, ctx.currentTime); // Brickwall Lookahead
-  limiter.parameters.get('ceiling')?.setValueAtTime(-1.0, ctx.currentTime);
-  limiter.parameters.get('release')?.setValueAtTime(95, ctx.currentTime);
+  let lastGrDb = 0;
+  let lastAutoTrimDb = 0;
+  masterProc.port.onmessage = (ev: MessageEvent<{ grDb?: number; autoTrimDb?: number }>) => {
+    if (ev.data && typeof ev.data.grDb === 'number') {
+      lastGrDb = ev.data.grDb;
+    }
+    if (ev.data && typeof ev.data.autoTrimDb === 'number') {
+      lastAutoTrimDb = ev.data.autoTrimDb;
+    }
+  };
 
-  bandSum.connect(airShelf);
-  airShelf.connect(saturator);
-  saturator.connect(limiter);
-  limiter.connect(wetGain);
+  input.connect(subCutHp);
+  subCutHp.connect(lowShelf);
+  lowShelf.connect(mudBell);
+  mudBell.connect(presenceBell);
+  presenceBell.connect(airShelf);
+  airShelf.connect(masterProc);
+  masterProc.connect(wetGain);
   wetGain.connect(output);
 
   // ---- K-Weighting LUFS & True Peak measurement (live context only) ----
@@ -270,34 +177,33 @@ export function createMasteringEngine(
     const curve = MASTERING_CURVES[settings.preset] || MASTERING_CURVES.universal;
     const amt = clamp(settings.intensity, 0, 100) / 100;
     const active = settings.enabled && !settings.bypassAB;
+    const inputTrimDb = clamp(settings.inputTrimDb ?? 0, -6, 6);
+    const autoHeadroom = settings.autoHeadroom ?? true;
 
-    dryGain.gain.setTargetAtTime(active ? 0 : 1, t, 0.012);
-    wetGain.gain.setTargetAtTime(active ? 1 : 0, t, 0.012);
+    dryGain.gain.setTargetAtTime(active ? 0 : 1, t, 0.015);
+    wetGain.gain.setTargetAtTime(active ? 1 : 0, t, 0.015);
 
-    lowGain.gain.setTargetAtTime(Math.pow(10, (curve.lowGain * amt) / 20), t, 0.02);
-    midGain.gain.setTargetAtTime(Math.pow(10, (curve.midGain * amt) / 20), t, 0.02);
-    highGain.gain.setTargetAtTime(Math.pow(10, (curve.highGain * amt) / 20), t, 0.02);
+    lowShelf.gain.setTargetAtTime(curve.lowShelfDb * amt, t, 0.02);
+    mudBell.gain.setTargetAtTime(curve.mudCutDb * amt, t, 0.02);
+    presenceBell.gain.setTargetAtTime(curve.presenceDb * amt, t, 0.02);
+    airShelf.gain.setTargetAtTime(curve.airShelfDb * amt, t, 0.02);
 
-    lowComp.threshold.setTargetAtTime(curve.lowThresh * (0.4 + 0.6 * amt), t, 0.02);
-    midComp.threshold.setTargetAtTime(curve.midThresh * (0.4 + 0.6 * amt), t, 0.02);
-    highComp.threshold.setTargetAtTime(curve.highThresh * (0.4 + 0.6 * amt), t, 0.02);
-
-    const width = 1 + (curve.stereoWidth - 1) * amt;
-    sideWidthGain.gain.setTargetAtTime(width, t, 0.02);
-
-    airShelf.gain.setTargetAtTime(curve.airBoost * amt, t, 0.02);
-    saturator.parameters.get('drive')?.setValueAtTime(curve.satDrive * amt, t);
-
-    // Calibrated drive towards -14 LUFS loudness target while holding -1 dBTP ceiling
-    limiter.parameters.get('makeup')?.setValueAtTime(curve.makeupDb * amt, t);
-    limiter.parameters.get('ceiling')?.setValueAtTime(-1.0, t);
+    const p = masterProc.parameters;
+    p.get('inputTrimDb')?.setValueAtTime(inputTrimDb, t);
+    p.get('autoHeadroom')?.setValueAtTime(autoHeadroom ? 1 : 0, t);
+    p.get('glueThresholdDb')?.setValueAtTime(curve.glueThreshDb + (1 - amt) * 8, t);
+    p.get('glueRatio')?.setValueAtTime(1 + (curve.glueRatio - 1) * amt, t);
+    p.get('warmth')?.setValueAtTime(curve.warmth * amt, t);
+    p.get('stereoWidth')?.setValueAtTime(1 + (curve.stereoWidth - 1) * amt, t);
+    p.get('targetGainDb')?.setValueAtTime(curve.targetGainDb * amt, t);
+    p.get('ceilingDb')?.setValueAtTime(-1.0, t);
   };
 
   update(initial);
 
   const getTelemetry = (): MasteringTelemetry => {
     if (!kAnalyser || !peakAnalyser || !kBuf || !peakBuf) {
-      return { lufs: -60, truePeakDb: -60 };
+      return { lufs: -60, truePeakDb: -60, grDb: lastGrDb, autoTrimDb: lastAutoTrimDb };
     }
     kAnalyser.getFloatTimeDomainData(kBuf);
     let meanSq = 0;
@@ -306,7 +212,10 @@ export function createMasteringEngine(
     }
     meanSq /= kBuf.length;
     const instLufs = meanSq > 1e-8 ? -0.691 + 10 * Math.log10(meanSq) : -60;
-    smoothedLufs = instLufs > smoothedLufs ? smoothedLufs * 0.6 + instLufs * 0.4 : smoothedLufs * 0.9 + instLufs * 0.1;
+    smoothedLufs =
+      instLufs > smoothedLufs
+        ? smoothedLufs * 0.6 + instLufs * 0.4
+        : smoothedLufs * 0.9 + instLufs * 0.1;
 
     peakAnalyser.getFloatTimeDomainData(peakBuf);
     let maxPeak = 0;
@@ -320,6 +229,8 @@ export function createMasteringEngine(
     return {
       lufs: Math.max(-60, Math.min(0, smoothedLufs)),
       truePeakDb: Math.max(-60, Math.min(3, peakHold)),
+      grDb: lastGrDb,
+      autoTrimDb: lastAutoTrimDb,
     };
   };
 
@@ -334,33 +245,12 @@ export function createMasteringEngine(
         output,
         dryGain,
         wetGain,
-        lowLP1,
-        lowLP2,
-        midHP,
-        midLP,
-        highHP1,
-        highHP2,
-        lowComp,
-        midComp,
-        highComp,
-        lowGain,
-        midGain,
-        highGain,
-        lowMonoSplitter,
-        lowMonoSum,
-        lowMonoMerger,
-        msInput,
-        msSplit,
-        midSum,
-        sideDiff,
-        invR,
-        sideWidthGain,
-        invSide,
-        msMerge,
-        bandSum,
+        subCutHp,
+        lowShelf,
+        mudBell,
+        presenceBell,
         airShelf,
-        saturator,
-        limiter,
+        masterProc,
       ].forEach((n) => n.disconnect());
       kShelf?.disconnect();
       kHp?.disconnect();
@@ -380,29 +270,29 @@ export const MASTERING_PRESET_INFO: {
   {
     id: 'universal',
     name: 'Equilibrio',
-    tagline: 'Equilibrado y listo para streaming',
-    description: 'Balance ideal para pop, hip-hop, rock e indie con punch suave a -14 LUFS.',
+    tagline: 'Transparente y listo para streaming',
+    description: 'EQ de fase coherente, compresión glue sutil y limitación limpia a -1.0 dBTP.',
     color: '#3B82F6',
   },
   {
     id: 'fire',
     name: 'Impacto',
-    tagline: 'Graves profundos y pegada moderna',
-    description: 'Realce sub-grave, saturación cálida y limitación energética para trap y urbano.',
-    color: '#F12C18',
+    tagline: 'Graves firmes sin saturar voces',
+    description: 'Realce controlado en 90 Hz, sidechain a 110 Hz y techo brickwall anti-clipping.',
+    color: '#ff7a1a',
   },
   {
     id: 'clarity',
     name: 'Cristal',
-    tagline: 'Agudos cristalinos y amplitud estéreo',
-    description: 'Más aire en frecuencias altas y separación estéreo limpia para voces y acústicos.',
+    tagline: 'Aire limpio y apertura estéreo segura',
+    description: 'Limpieza en medios-graves, brillo en 11.5 kHz y sub-bajos centrados en mono.',
     color: '#10B981',
   },
   {
     id: 'tape',
     name: 'Analógico',
-    tagline: 'Calidez analógica de cinta magnética',
-    description: 'Compresión cohesiva con armónicos analógicos y agudos redondeados tipo estudio.',
+    tagline: 'Calidez sedosa sin distorsión grave',
+    description: 'Saturación armónica suave solo >140 Hz con agudos redondeados y cohesión de bus.',
     color: '#F59E0B',
   },
 ];

@@ -175,8 +175,10 @@ function createInitialProject(): ProjectData {
     mastering: {
       enabled: false,
       preset: 'universal',
-      intensity: 75,
+      intensity: 65,
       bypassAB: false,
+      inputTrimDb: 0,
+      autoHeadroom: true,
     },
     tracks: [],
     clips: [],

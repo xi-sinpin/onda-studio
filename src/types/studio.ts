@@ -263,6 +263,8 @@ export interface MasteringSettings {
   preset: MasteringPreset;
   intensity: number; // 0..100
   bypassAB: boolean; // true = Original, false = Masterizado
+  inputTrimDb?: number; // -6..+6 dB manual trim before mastering
+  autoHeadroom?: boolean; // automatic RMS headroom rider anti-saturation
 }
 
 export interface LyricLine {
@@ -369,6 +371,8 @@ export interface AutoPitchTelemetry {
 export interface MasteringTelemetry {
   lufs: number;
   truePeakDb: number;
+  grDb?: number;
+  autoTrimDb?: number;
 }
 
 export interface ToastMessage {

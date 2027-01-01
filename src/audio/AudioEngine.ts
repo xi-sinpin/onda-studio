@@ -648,7 +648,14 @@ class AudioEngineImpl {
   }
 
   getMasteringTelemetry(): MasteringTelemetry {
-    return this.masteringEngine?.getTelemetry() ?? { lufs: -60, truePeakDb: -60 };
+    return (
+      this.masteringEngine?.getTelemetry() ?? {
+        lufs: -60,
+        truePeakDb: -60,
+        grDb: 0,
+        autoTrimDb: 0,
+      }
+    );
   }
 
   getCurrentBeat(): number {
